@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Restore LinkedIn Promotion Ledger Cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .linkedin-promotion-ledger.json
           key: linkedin-promotion-ledger-${{ github.run_id }}
@@ -108,7 +108,7 @@ jobs:
 
       - name: Save LinkedIn Promotion Ledger Cache
         if: ${{ github.event_name == 'schedule' || inputs.live == true }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .linkedin-promotion-ledger.json
           key: linkedin-promotion-ledger-${{ github.run_id }}
