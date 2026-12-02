@@ -60,6 +60,26 @@ interface JsonFeedSource {
   category: string;
 }
 
+export interface RecurringEventRule {
+  name: string;
+  titleTemplate: string;
+  partnerName: string;
+  city: CityType;
+  location: string;
+  locationUrl?: string;
+  time?: string;
+  url: string;
+  category: string;
+  organizerType?: 'Community' | 'Commercial' | 'Public Sector' | 'Academic';
+  accessType?: AccessType;
+  description: string;
+  weekOfMonth: 1 | 2 | 3 | 4 | -1;
+  weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  skipMonths?: number[];
+  monthsAhead?: number;
+  enabled?: boolean;
+}
+
 interface EventFilters {
   requireFutureDate: boolean;
   requireScotlandLocation: boolean;
@@ -76,6 +96,7 @@ interface EventSourcesConfig {
   jsonFeeds?: JsonFeedSource[];
   iCalFeeds?: ICalFeedSource[];
   blueskyFeeds?: BlueskyFeedSource[];
+  recurringEvents?: RecurringEventRule[];
   filters: EventFilters;
 }
 
@@ -107,7 +128,7 @@ export interface DiscoveredEvent {
   meetupUrl: string;
   description: string;
   sourceUrl: string;
-  sourceType: 'rss' | 'ical' | 'bluesky' | 'wp-api' | 'ld-json' | 'squarespace';
+  sourceType: 'rss' | 'ical' | 'bluesky' | 'wp-api' | 'ld-json' | 'squarespace' | 'recurring';
   isDedicatedScottishSource?: boolean;
 }
 
@@ -679,10 +700,12 @@ function extractTimeRange(startIso?: string, endIso?: string): string | undefine
 }
 
 // Ingest RSS / Atom Feeds
-async function parseRssFeed(feed: RssFeedSource, todayStr: string): Promise<DiscoveredEvent[]> {
-  const xml = await fetchWithTimeout(feed.url);
-  if (!xml) return [];
-
+// Parse RSS/Atom XML payload into candidate events (also supports Mastodon RSS items without <title>)
+export function parseRssItemsFromXml(
+  xml: string,
+  feed: RssFeedSource,
+  todayStr: string
+): DiscoveredEvent[] {
   const events: DiscoveredEvent[] = [];
   const itemRegex = /<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi;
   let match;
@@ -709,12 +732,26 @@ async function parseRssFeed(feed: RssFeedSource, todayStr: string): Promise<Disc
       itemXml.match(/<(?:ev:enddate|tribe:end_date|endDate)>([\s\S]*?)<\/(?:ev:enddate|tribe:end_date|endDate)>/i);
     const pubDateMatch = itemXml.match(/<(?:pubDate|published|updated)>([\s\S]*?)<\/(?:pubDate|published|updated)>/i);
 
-    if (!titleMatch || !linkMatch) continue;
+    if (!linkMatch) continue;
 
-    const rawTitle = stripHtml(titleMatch[1]);
     const link = linkMatch[1].trim();
     const rawDesc = descMatch ? stripHtml(descMatch[1]) : '';
     const rawContent = contentMatch ? stripHtml(contentMatch[1]) : '';
+    const parsedTitle = titleMatch ? stripHtml(titleMatch[1]).trim() : '';
+
+    // Mastodon / ActivityPub RSS items omit <title>; derive a clean title from the description
+    let rawTitle = parsedTitle;
+    if (!rawTitle) {
+      const fallbackBody = (rawDesc || rawContent).trim();
+      if (!fallbackBody) continue;
+      const firstSentence = fallbackBody.split(/(?<=[.!?])\s+|\n/)[0].trim();
+      const feedPrefix = feed.name.split('—')[0].trim();
+      const snippet = firstSentence.slice(0, 80).replace(/[\s,;:–-]+$/, '');
+      rawTitle = snippet.toLowerCase().includes(feedPrefix.toLowerCase().slice(0, 8))
+        ? snippet
+        : `${feedPrefix}: ${snippet}`.slice(0, 110);
+    }
+
     const fullText = `${rawTitle} ${rawDesc} ${rawContent}`;
 
     let pubRefStr = todayStr;
@@ -798,6 +835,107 @@ async function parseRssFeed(feed: RssFeedSource, todayStr: string): Promise<Disc
       sourceType: 'rss',
       isDedicatedScottishSource: true,
     });
+  }
+
+  return events;
+}
+
+async function parseRssFeed(feed: RssFeedSource, todayStr: string): Promise<DiscoveredEvent[]> {
+  const xml = await fetchWithTimeout(feed.url);
+  if (!xml) return [];
+  return parseRssItemsFromXml(xml, feed, todayStr);
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+// Compute exact YYYY-MM-DD for the Nth (1..4) or last (-1) weekday (0=Sun..6=Sat) of a UTC month
+export function getNthWeekdayOfMonth(
+  year: number,
+  monthIndex0: number,
+  weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6,
+  weekOfMonth: 1 | 2 | 3 | 4 | -1
+): string {
+  let day: number;
+  if (weekOfMonth === -1) {
+    const lastDay = new Date(Date.UTC(year, monthIndex0 + 1, 0));
+    const offset = (lastDay.getUTCDay() - weekday + 7) % 7;
+    day = lastDay.getUTCDate() - offset;
+  } else {
+    const firstDayWeekday = new Date(Date.UTC(year, monthIndex0, 1)).getUTCDay();
+    const offset = (weekday - firstDayWeekday + 7) % 7;
+    day = 1 + offset + (weekOfMonth - 1) * 7;
+  }
+  const mm = String(monthIndex0 + 1).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
+// Generate upcoming occurrences for verified monthly recurring community meetups
+export function generateRecurringEvents(
+  rules: RecurringEventRule[],
+  todayStr: string
+): DiscoveredEvent[] {
+  const events: DiscoveredEvent[] = [];
+  const maxFutureDateStr = getMaxFutureDateStr(todayStr);
+  const [startYear, startMonth1] = todayStr.split('-').map((n) => parseInt(n, 10));
+  if (isNaN(startYear) || isNaN(startMonth1)) return events;
+
+  for (const rule of rules) {
+    if (rule.enabled === false) continue;
+    const targetCount = Math.min(Math.max(rule.monthsAhead ?? 2, 1), 3);
+    const skipSet = new Set(rule.skipMonths || []);
+    let generatedForRule = 0;
+
+    for (let offset = 0; offset < 12 && generatedForRule < targetCount; offset++) {
+      const totalMonths = startYear * 12 + (startMonth1 - 1) + offset;
+      const year = Math.floor(totalMonths / 12);
+      const monthIndex0 = totalMonths % 12;
+      const month1 = monthIndex0 + 1;
+
+      if (skipSet.has(month1)) continue;
+
+      const dateStr = getNthWeekdayOfMonth(year, monthIndex0, rule.weekday, rule.weekOfMonth);
+      if (dateStr < todayStr || dateStr > maxFutureDateStr) continue;
+
+      const monthName = MONTH_NAMES[monthIndex0];
+      const title = rule.titleTemplate
+        .replace(/\{Month\}/g, monthName)
+        .replace(/\{Year\}/g, String(year))
+        .replace(/\{YYYY-MM\}/g, `${year}-${String(month1).padStart(2, '0')}`);
+
+      const pName = sanitizePartnerName(rule.partnerName);
+      events.push({
+        title,
+        date: dateStr,
+        time: rule.time,
+        location: rule.location,
+        locationUrl: rule.locationUrl,
+        city: rule.city,
+        isPartnerEvent: isOfficialPartner(pName || ''),
+        partnerName: pName,
+        organizerType: rule.organizerType || 'Community',
+        accessType: rule.accessType || 'Open/Public',
+        meetupUrl: rule.url,
+        description: rule.description,
+        sourceUrl: rule.url,
+        sourceType: 'recurring',
+        isDedicatedScottishSource: true,
+      });
+      generatedForRule++;
+    }
   }
 
   return events;
@@ -1588,6 +1726,19 @@ async function main() {
     }
   }
 
+  // 7. Generate upcoming occurrences for verified monthly recurring community meetups
+  const recurringRules = config.recurringEvents || [];
+  if (recurringRules.length > 0) {
+    if (!isJsonMode && isVerbose) {
+      console.log(`  [Recurring] Generating upcoming dates for ${recurringRules.length} recurring rules...`);
+    }
+    const recurringEvents = generateRecurringEvents(recurringRules, todayStr);
+    if (!isJsonMode && isVerbose) {
+      console.log(`    [Recurring] Generated ${recurringEvents.length} candidate occurrences`);
+    }
+    candidateEvents.push(...recurringEvents);
+  }
+
   // Deduplicate and filter candidates
   const newEvents: DiscoveredEvent[] = [];
   const seenInRun = new Set<string>();
@@ -1652,8 +1803,10 @@ async function main() {
     }
 
     // 2. Exact URL match or Eventbrite Ticket ID match against archive
+    // Recurring cadence events intentionally reuse a static chapter URL across different months,
+    // so they deduplicate by slug, date+title, and same-date similarity rather than static URL.
     const candidateNormUrl = normalizeUrlKey(ev.meetupUrl);
-    if (candidateNormUrl && existingEvents.urls.has(candidateNormUrl)) {
+    if (ev.sourceType !== 'recurring' && candidateNormUrl && existingEvents.urls.has(candidateNormUrl)) {
       if (!isJsonMode && isVerbose) {
         console.log(`  [DEDUP] Skipping "${ev.title}" (URL matches existing archive: ${candidateNormUrl})`);
       }
@@ -1690,7 +1843,7 @@ async function main() {
     }
 
     // 4. Check if an event with the same URL, Eventbrite ID, or same-date similar title was already seen in this run
-    if (candidateNormUrl && seenUrlsInRun.has(candidateNormUrl)) {
+    if (ev.sourceType !== 'recurring' && candidateNormUrl && seenUrlsInRun.has(candidateNormUrl)) {
       continue;
     }
     if (candidateEbId && seenEventbriteIdsInRun.has(candidateEbId)) {
@@ -1721,10 +1874,10 @@ async function main() {
     if (isDuplicateInRun) continue;
 
     seenInRun.add(normalizedKey);
-    if (candidateNormUrl) seenUrlsInRun.add(candidateNormUrl);
+    if (ev.sourceType !== 'recurring' && candidateNormUrl) seenUrlsInRun.add(candidateNormUrl);
     if (candidateEbId) seenEventbriteIdsInRun.add(candidateEbId);
 
-    if (localAiOnline) {
+    if (localAiOnline && ev.sourceType !== 'recurring') {
       if (!isJsonMode && isVerbose) {
         process.stdout.write(`  [AI-NLP] Verifying & polishing "${ev.title}"... `);
       }
@@ -1750,14 +1903,15 @@ async function main() {
     (config.iCalFeeds?.length || 0) +
     (config.blueskyFeeds?.length || 0) +
     (config.jsonFeeds?.length || 0) +
-    (config.seedUrls?.length || 0);
+    (config.seedUrls?.length || 0) +
+    (config.recurringEvents?.length || 0);
 
   const okSources = sourceHealthLog.filter((s) => s.ok).length;
   const failedSources = sourceHealthLog.filter((s) => !s.ok);
 
   console.log(`\n-------------------------------------------------`);
   console.log(`📊 Ingestion Complete:`);
-  console.log(`   Sources Checked: ${totalSourcesCount} sources (RSS, WP-API, iCal, JSON, Bluesky, LD+JSON Seeds)`);
+  console.log(`   Sources Checked: ${totalSourcesCount} sources (RSS, WP-API, iCal, JSON, Bluesky, LD+JSON Seeds, Recurring)`);
   console.log(`   Source Health:   ${okSources} reachable, ${failedSources.length} unreachable/failed`);
   if (failedSources.length > 0 && isVerbose) {
     for (const fail of failedSources) {

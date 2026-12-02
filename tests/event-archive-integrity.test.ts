@@ -14,7 +14,11 @@ import {
 } from '../src/utils/partner-registry';
 import {
   cleanJsonLdPayload,
+  generateRecurringEvents,
+  getNthWeekdayOfMonth,
   getSignificantTitleWords,
+  parseRssItemsFromXml,
+  type RecurringEventRule,
 } from '../scripts/discover-events';
 
 describe('Event Archive Full Integrity Test', () => {
@@ -204,6 +208,112 @@ describe('Event Archive Full Integrity Test', () => {
 
       const rawJson = '{"@context":"https://schema.org","@type":"Event","name":"Test"}';
       expect(cleanJsonLdPayload(rawJson)).toBe(rawJson);
+    });
+
+    it('computes Nth and last weekday of month accurately in UTC', () => {
+      // Dec 2026: 1st is Tuesday -> 1st Thursday is Dec 3, 1st Monday is Dec 7, last Friday is Dec 25
+      expect(getNthWeekdayOfMonth(2026, 11, 4, 1)).toBe('2026-12-03');
+      expect(getNthWeekdayOfMonth(2026, 11, 1, 1)).toBe('2026-12-07');
+      expect(getNthWeekdayOfMonth(2026, 11, 5, -1)).toBe('2026-12-25');
+      // Jan 2027: 1st is Friday -> 1st Monday is Jan 4, 1st Thursday is Jan 7
+      expect(getNthWeekdayOfMonth(2027, 0, 1, 1)).toBe('2027-01-04');
+      expect(getNthWeekdayOfMonth(2027, 0, 4, 1)).toBe('2027-01-07');
+    });
+
+    it('generates upcoming recurring meetup occurrences while honoring skipMonths and enabled flags', () => {
+      const rules: RecurringEventRule[] = [
+        {
+          name: 'DEF CON Edinburgh (DC44131)',
+          titleTemplate: 'DEF CON Edinburgh (DC44131) — {Month} Meetup',
+          partnerName: 'DEF CON Edinburgh (DC44131)',
+          city: 'Edinburgh',
+          location: 'Bar Fifty, Edinburgh',
+          time: '18:30 - 21:00',
+          url: 'https://infosec.exchange/@DC44131',
+          category: 'community',
+          description: 'Monthly DC44131 meetup in Edinburgh.',
+          weekOfMonth: 1,
+          weekday: 1,
+          skipMonths: [1],
+          monthsAhead: 2,
+          enabled: true,
+        },
+        {
+          name: 'Disabled Group',
+          titleTemplate: 'Disabled — {Month}',
+          partnerName: 'Disabled',
+          city: 'Glasgow',
+          location: 'Glasgow',
+          url: 'https://example.org/',
+          category: 'community',
+          description: 'Should not emit.',
+          weekOfMonth: 1,
+          weekday: 4,
+          enabled: false,
+        },
+      ];
+
+      const events = generateRecurringEvents(rules, '2026-12-02');
+      expect(events.length).toBe(2);
+      expect(events[0].date).toBe('2026-12-07');
+      expect(events[0].title).toBe('DEF CON Edinburgh (DC44131) — December Meetup');
+      expect(events[0].sourceType).toBe('recurring');
+      // January (month 1) is skipped -> second occurrence lands on 1st Monday of Feb 2027 (2027-02-01)
+      expect(events[1].date).toBe('2027-02-01');
+      expect(events[1].title).toBe('DEF CON Edinburgh (DC44131) — February Meetup');
+    });
+
+    it('parses title-less Mastodon ActivityPub RSS items into candidate events', () => {
+      const mastodonXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Defcon Edinburgh</title>
+    <item>
+      <guid>https://infosec.exchange/@DC44131/999</guid>
+      <link>https://infosec.exchange/@DC44131/999</link>
+      <pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate>
+      <description>&lt;p&gt;DC44131 returns on 7 December 2026 at Bar Fifty in Edinburgh for a talk on kernel exploitation.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <guid>https://infosec.exchange/@DC44131/111</guid>
+      <link>https://infosec.exchange/@DC44131/111</link>
+      <pubDate>Mon, 03 Nov 2025 09:34:59 +0000</pubDate>
+      <description>&lt;p&gt;Old post from 2025.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>`;
+
+      const events = parseRssItemsFromXml(
+        mastodonXml,
+        {
+          name: 'DEF CON Edinburgh (DC44131) — Mastodon ActivityPub RSS',
+          url: 'https://infosec.exchange/@DC44131.rss',
+          format: 'rss',
+          category: 'community',
+        },
+        '2026-12-02'
+      );
+
+      expect(events.length).toBe(1);
+      expect(events[0].date).toBe('2026-12-07');
+      expect(events[0].city).toBe('Edinburgh');
+      expect(events[0].title).toContain('DC44131');
+      expect(events[0].meetupUrl).toBe('https://infosec.exchange/@DC44131/999');
+    });
+
+    it('generates valid enabled recurring events from scripts/event-sources.json (DC44131 active, DC44141 paused)', () => {
+      const configPath = join(process.cwd(), 'scripts/event-sources.json');
+      const config = JSON.parse(readFileSync(configPath, 'utf-8')) as {
+        recurringEvents?: RecurringEventRule[];
+      };
+      expect(Array.isArray(config.recurringEvents)).toBe(true);
+      expect(config.recurringEvents!.length).toBeGreaterThanOrEqual(2);
+
+      const generated = generateRecurringEvents(config.recurringEvents!, '2026-12-02');
+      const dates = generated.map((e) => `${e.city}:${e.date}`);
+      expect(dates).toContain('Edinburgh:2026-12-07');
+      expect(dates).toContain('Edinburgh:2027-01-04');
+      expect(dates).not.toContain('Glasgow:2026-12-03');
     });
   });
 });

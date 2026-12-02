@@ -1,7 +1,7 @@
 {
   "_comment": "Seed configuration for the Antigravity automated event discovery agent. Add new community URLs here — no code changes needed. All sources are publicly listed on cyberscotlandconnect.com.",
-  "_version": "2.2.0",
-  "_updated": "2026-11-07",
+  "_version": "2.3.0",
+  "_updated": "2026-12-02",
 
   "seedUrls": [
     {
@@ -59,13 +59,6 @@
       "category": "community",
       "city": "Glasgow",
       "cadence": "Monthly (1st Friday)"
-    },
-    {
-      "name": "DEF CON Edinburgh (DC44131)",
-      "url": "https://dc44131.org/",
-      "category": "community",
-      "city": "Edinburgh",
-      "cadence": "Monthly"
     },
     {
       "name": "The Abercromby Group",
@@ -598,6 +591,12 @@
       "url": "https://www.meetup.com/amazon-web-services-user-group-edinburgh/events/ical/",
       "format": "ical",
       "category": "community"
+    },
+    {
+      "name": "OffSec UK Community Chapter (Scotland) — iCal",
+      "url": "https://www.meetup.com/offsec-uk-community-chapter-scotland/events/ical/",
+      "format": "ical",
+      "category": "community"
     }
   ],
 
@@ -651,6 +650,45 @@
       "name": "Abertay Ethical Hacking Society (Securi-Tay)",
       "handle": "abertayhackers.bsky.social",
       "rssUrl": "https://bsky.app/profile/abertayhackers.bsky.social/rss"
+    }
+  ],
+
+  "recurringEvents": [
+    {
+      "name": "DEF CON Edinburgh (DC44131)",
+      "titleTemplate": "DEF CON Edinburgh (DC44131) — {Month} Meetup",
+      "partnerName": "DEF CON Edinburgh (DC44131)",
+      "city": "Edinburgh",
+      "location": "Bar 50, 50 Blackfriars St, Edinburgh EH1 1NE",
+      "time": "18:30 - 21:00",
+      "url": "https://discord.gg/MZWqEzsFWd",
+      "category": "community",
+      "organizerType": "Community",
+      "accessType": "Open/Public",
+      "description": "Monthly grassroots meetup for Edinburgh's local DEF CON group (DC44131) on the first Monday of each month at Bar 50 (gathering from 18:30, aiming for a 19:00 talk start). Join the DC44131 Discord for this month's speaker announcement and any venue updates.",
+      "weekOfMonth": 1,
+      "weekday": 1,
+      "skipMonths": [],
+      "monthsAhead": 2,
+      "enabled": true
+    },
+    {
+      "name": "DEF CON Glasgow (DC44141)",
+      "titleTemplate": "DEF CON Glasgow (DC44141) — {Month} Meetup",
+      "partnerName": "Glasgow Hacking Society (DC44141)",
+      "city": "Glasgow",
+      "location": "The Raven, 81-85 Renfield Street, Glasgow G2 1NQ",
+      "time": "18:30 - 21:00",
+      "url": "https://dc44141.github.io/",
+      "category": "community",
+      "organizerType": "Community",
+      "accessType": "Open/Public",
+      "description": "Monthly grassroots hacker and infosec meetup for Glasgow's DEF CON chapter (DC44141), with informal offensive/defensive talks and open lightning talks on the first Thursday of each month. Free and unsponsored — check @DC44141 for this month's speaker details or any schedule changes.",
+      "weekOfMonth": 1,
+      "weekday": 4,
+      "skipMonths": [],
+      "monthsAhead": 2,
+      "enabled": false
     }
   ],
 
