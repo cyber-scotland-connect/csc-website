@@ -37,10 +37,13 @@ if [ ! -x "$OSASCRIPT_BIN" ]; then
 fi
 
 # Ensure GitHub CLI token is populated for headless non-interactive git authentication
+export GIT_TERMINAL_PROMPT=0
 if [ -z "${GH_TOKEN:-}" ]; then
   export GH_TOKEN="$("$GH_BIN" auth token 2>/dev/null || true)"
 fi
-"$GH_BIN" auth setup-git >/dev/null 2>&1 || true
+if [ -n "${GH_TOKEN:-}" ]; then
+  "$GH_BIN" auth setup-git >/dev/null 2>&1 || true
+fi
 
 mkdir -p "$LOG_DIR"
 
@@ -78,7 +81,10 @@ if [ -n "$NEW_FILES" ]; then
     git add src/content/events/ >> "$LOG_FILE" 2>&1
     git commit -m "feat(events): auto-discovered Scottish cyber events ($(date '+%Y-%m-%d'))" >> "$LOG_FILE" 2>&1
     
-    if git push -u origin "$BRANCH" >> "$LOG_FILE" 2>&1; then
+    if [ -z "${GH_TOKEN:-}" ]; then
+      echo "⚠️ Skipping push for $BRANCH: GH_TOKEN unavailable (macOS Keychain likely locked during headless launchd run). Run 'git push -u origin $BRANCH' manually or configure a fine-grained GH_TOKEN for headless runs." >> "$LOG_FILE"
+      "$OSASCRIPT_BIN" -e "display notification \"Event discovery committed $BRANCH locally (Keychain locked for push).\" with title \"CSC Event Discovery\" sound name \"Basso\"" 2>/dev/null || true
+    elif git -c credential.helper= -c "credential.helper=!$GH_BIN auth git-credential" push -u origin "$BRANCH" >> "$LOG_FILE" 2>&1; then
       echo "Pushed branch $BRANCH to origin." >> "$LOG_FILE"
       
       echo "Creating Pull Request via GitHub CLI..." >> "$LOG_FILE"
