@@ -1,7 +1,7 @@
 {
   "_comment": "Seed configuration for the Antigravity automated event discovery agent. Add new community URLs here — no code changes needed. All sources are publicly listed on cyberscotlandconnect.com.",
-  "_version": "2.3.0",
-  "_updated": "2026-12-02",
+  "_version": "2.4.0",
+  "_updated": "2026-12-18",
 
   "seedUrls": [
     {
@@ -66,6 +66,13 @@
       "category": "community",
       "city": "Edinburgh",
       "cadence": "Quarterly"
+    },
+    {
+      "name": "Scottish Microsoft Security Community — LinkedIn",
+      "url": "https://www.linkedin.com/company/scottish-microsoft-security-community/posts/",
+      "category": "community",
+      "city": "Scotland-wide",
+      "cadence": "Monthly"
     },
     {
       "name": "DC44141 Glasgow Hacker Meetup",
@@ -597,6 +604,12 @@
       "url": "https://www.meetup.com/offsec-uk-community-chapter-scotland/events/ical/",
       "format": "ical",
       "category": "community"
+    },
+    {
+      "name": "Scottish Microsoft Security Community — Luma iCal",
+      "url": "https://api.lu.ma/ics/get?entity=calendar&id=cal-wo3T77eMXO17Ipj",
+      "format": "ical",
+      "category": "community"
     }
   ],
 
@@ -726,7 +739,9 @@
     "site:thesasig.com (\"Scotland\" OR \"Edinburgh\" OR \"Glasgow\") 2026 2027",
     "site:eventbrite.co.uk/d/united-kingdom--highland/cyber-security",
     "\"The Abercromby Group\" (\"security\" OR \"cyber\") 2026 2027",
-    "site:eventbrite.co.uk/o/121655449467"
+    "site:eventbrite.co.uk/o/121655449467",
+    "\"Scottish Microsoft Security Community\" 2026 2027",
+    "site:luma.com (\"Scotland\" OR \"Scottish\" OR \"Edinburgh\" OR \"Glasgow\") (\"cyber\" OR \"security\" OR \"Microsoft\")"
   ],
 
   "filters": {
@@ -795,7 +810,11 @@
       "ICS",
       "Cyber & Script",
       "Abercromby Group",
-      "The Abercromby Group"
+      "The Abercromby Group",
+      "Scottish Microsoft Security Community",
+      "Microsoft Security",
+      "Microsoft Entra",
+      "Conditional Access"
     ],
     "excludeKeywords": [
       "webinar only",

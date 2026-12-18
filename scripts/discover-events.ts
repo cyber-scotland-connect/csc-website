@@ -1094,13 +1094,22 @@ async function parseICalFeed(feed: ICalFeedSource, todayStr: string): Promise<Di
     if (eventDateStr < todayStr || eventDateStr > maxFutureDateStr) continue;
 
     const rawTitle = summaryMatch[1].replace(/\\,/g, ',').replace(/\\;/g, ';').trim();
-    const rawLocation = locationMatch
+    const rawLocationText = locationMatch
       ? locationMatch[1].replace(/\\,/g, ',').replace(/\\;/g, ';').trim()
       : 'Scotland';
-    const rawUrl = urlMatch ? urlMatch[1].trim() : feed.url;
     const rawDesc = descMatch
       ? stripHtml(descMatch[1].replace(/\\n/g, ' ').replace(/\\,/g, ',').replace(/\\;/g, ';'))
       : '';
+    const descUrlMatch = rawDesc.match(/https?:\/\/(?:luma\.com|lu\.ma)\/[^\s)]+/i);
+    const locationIsLumaUrl = /^https?:\/\/(?:luma\.com|lu\.ma)\//i.test(rawLocationText);
+    const rawLocation = locationIsLumaUrl ? 'Online (Luma)' : rawLocationText;
+    const rawUrl = urlMatch
+      ? urlMatch[1].trim()
+      : descUrlMatch
+        ? descUrlMatch[0]
+        : locationIsLumaUrl
+          ? rawLocationText
+          : feed.url;
 
     const pName = sanitizePartnerName(feed.name.split('—')[0].trim());
     events.push({

@@ -280,6 +280,12 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     linkedinUrl: 'https://www.linkedin.com/company/glasgow-azure-user-group/',
   },
   {
+    canonicalName: 'Scottish Microsoft Security Community',
+    aliases: ['scottish microsoft security community', 'smsc'],
+    linkedinHandle: 'scottish-microsoft-security-community',
+    linkedinUrl: 'https://www.linkedin.com/company/scottish-microsoft-security-community/',
+  },
+  {
     canonicalName: 'The SASIG',
     aliases: ['the sasig', 'sasig', 'scotland sasig'],
     linkedinHandle: 'the-sasig',
