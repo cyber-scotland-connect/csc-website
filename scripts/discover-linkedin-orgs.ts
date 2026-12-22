@@ -53,21 +53,19 @@ export async function lookupLinkedinOrgIdByVanityName(
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
-    const url = `https://api.linkedin.com/rest/organizationsLookup?q=vanityName&vanityName=${encodeURIComponent(vanityName)}`;
+    const url = `https://api.linkedin.com/v2/organizations?q=vanityName&vanityName=${encodeURIComponent(vanityName)}`;
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
         Authorization: `Bearer ${token}`,
-        'LinkedIn-Version': '202602',
-        'X-Restli-Protocol-Version': '2.0.0',
       },
     });
     clearTimeout(timer);
     if (!res.ok) return undefined;
     const data = (await res.json()) as {
-      results?: Record<string, { id?: number | string }>;
+      elements?: Array<{ id?: number | string }>;
     };
-    const entry = data.results?.[vanityName];
+    const entry = data.elements?.[0];
     if (entry?.id !== undefined) {
       return String(entry.id);
     }

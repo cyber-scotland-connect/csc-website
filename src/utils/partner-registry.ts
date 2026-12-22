@@ -103,6 +103,7 @@ export const REGISTERED_PARTNERS: RegisteredPartner[] = [
     aliases: ['the cyber academy', 'cyber academy'],
     linkedinHandle: 'the-cyber-academy',
     linkedinUrl: 'https://www.linkedin.com/company/the-cyber-academy/',
+    linkedinOrgId: '18225232',
   },
 
   // Ecosystem Partners
@@ -209,6 +210,7 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     aliases: ['def con dundee', 'dc441382', 'defcon dundee'],
     linkedinHandle: 'dc441382',
     linkedinUrl: 'https://www.linkedin.com/company/dc441382/',
+    linkedinOrgId: '87420345',
   },
   {
     canonicalName: 'DEF CON Edinburgh (DC44131)',
@@ -248,12 +250,14 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     ],
     linkedinHandle: 'enusec',
     linkedinUrl: 'https://www.linkedin.com/company/enusec/',
+    linkedinOrgId: '10394105',
   },
   {
     canonicalName: 'Scotland Women in Technology (SWiT)',
     aliases: ['scotland women in technology', 'swit'],
     linkedinHandle: 'scotland-women-in-technology',
     linkedinUrl: 'https://www.linkedin.com/company/scotland-women-in-technology/',
+    linkedinOrgId: '14810755',
   },
   {
     canonicalName: 'Scottish Tech Army',
@@ -266,6 +270,7 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     aliases: ['techvets', 'techvets scotland'],
     linkedinHandle: 'techvets',
     linkedinUrl: 'https://www.linkedin.com/company/techvets/',
+    linkedinOrgId: '11079475',
   },
   {
     canonicalName: 'Women in Cybersecurity Scotland (WiCS)',
@@ -284,6 +289,7 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     aliases: ['scottish microsoft security community', 'smsc'],
     linkedinHandle: 'scottish-microsoft-security-community',
     linkedinUrl: 'https://www.linkedin.com/company/scottish-microsoft-security-community/',
+    linkedinOrgId: '147141271',
   },
   {
     canonicalName: 'The SASIG',
@@ -297,6 +303,7 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     aliases: ['holyrood connect', 'holyrood events'],
     linkedinHandle: 'holyrood-communications',
     linkedinUrl: 'https://www.linkedin.com/company/holyrood-communications/',
+    linkedinOrgId: '1458417',
   },
   {
     canonicalName: 'FutureScot',
