@@ -3214,6 +3214,32 @@ async function main() {
         postedAt: new Date().toISOString(),
         contentSha256: computeContentSha256(post.postBody, post.firstComment),
       });
+
+      // Best-effort non-urgent notification via LifeOS NotifyPrincipal (when installed on this host)
+      const notifyTool = path.join(
+        process.env.HOME || '',
+        '.gemini/config/plugins/lifeos-plugin/LIFEOS/TOOLS/NotifyPrincipal.ts'
+      );
+      if (notifyTool && fs.existsSync(notifyTool)) {
+        const postUrl = postUrn
+          ? `https://www.linkedin.com/feed/update/${postUrn}/`
+          : 'https://www.linkedin.com/company/cyber-scotland-connect/posts/';
+        const scorePart = post.geminiValidation?.score
+          ? ` · ${post.geminiValidation.score}/10`
+          : '';
+        const summaryTitle = post.headline.replace(/^\[[^\]]+\]\s*/, '').slice(0, 70);
+        const notifyMsg = `LinkedIn posted (${post.stream}${scorePart}): ${summaryTitle}\n${postUrl}`;
+        try {
+          const notifyProc = spawn('bun', [notifyTool, '--type', 'info', notifyMsg], {
+            stdio: 'ignore',
+            detached: true,
+          });
+          notifyProc.unref();
+          console.log(`📲 [NOTIFY] Queued non-urgent notification with post link: ${postUrl}`);
+        } catch (err) {
+          console.warn('⚠️  [NOTIFY] Could not invoke NotifyPrincipal:', err);
+        }
+      }
     }
   }
 }
