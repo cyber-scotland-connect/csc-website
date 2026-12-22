@@ -43,6 +43,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { spawn } from 'child_process';
 import {
   isOfficialPartnerOrSponsor,
   resolveLinkedinOrg,
@@ -53,6 +54,7 @@ import {
   isNonScottishLocation,
   hasNonScottishUkPostcode,
 } from '../src/utils/scottish-geography';
+import { renderLinkedinCardPng, type CardEventRow } from './linkedin-card';
 
 export type PromotionStream = 'csc' | 'partners' | 'community' | 'evergreen' | 'all';
 
@@ -156,6 +158,16 @@ export interface LittleTextValidationCheck {
   aboveTheFoldPreview: string;
 }
 
+export interface GeminiValidationResult {
+  status: 'approved' | 'rejected' | 'skipped' | 'error';
+  model?: string;
+  score?: number;
+  issues: string[];
+  ukSpellingFixes: string[];
+  suggestedLead?: string | null;
+  reason?: string;
+}
+
 export interface SimulatedLinkedinPost {
   stream: 'csc' | 'partners' | 'community' | 'evergreen';
   cadenceStep?: CscCadenceStep;
@@ -176,6 +188,8 @@ export interface SimulatedLinkedinPost {
   factualIntegrity: FactualIntegrityCheck;
   antiBanCompliance: AntiBanPolicyCheck;
   littleTextValidation: LittleTextValidationCheck;
+  geminiValidation?: GeminiValidationResult;
+  cardImagePath?: string | null;
   publishReady: boolean;
   eventSlugs: string[];
 }
@@ -203,7 +217,352 @@ const EVENTS_DIR = path.join(REPO_ROOT, 'src/content/events');
 const LEDGER_PATH = path.join(REPO_ROOT, '.linkedin-promotion-ledger.json');
 
 const LOCAL_AI_BASE_URL = 'http://127.0.0.1:11434';
-const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || 'gemma3:4b';
+const LOCAL_AI_MODEL = process.env.LOCAL_AI_MODEL || 'qwen2.5:7b';
+const LOCAL_AI_FALLBACK_MODEL = process.env.LOCAL_AI_FALLBACK_MODEL || 'gemma3:4b';
+const LOCAL_AI_TIMEOUT_MS = Number.parseInt(process.env.LOCAL_AI_TIMEOUT_MS || '25000', 10);
+const GEMINI_VALIDATOR_MODEL = process.env.GEMINI_VALIDATOR_MODEL || 'gemini-4-hydrogen';
+const AGY_BIN = process.env.AGY_BIN || '/Users/harrymclaren/.local/bin/agy';
+const AGY_VALIDATOR_MODEL = process.env.AGY_VALIDATOR_MODEL || 'gemini-4-hydrogen-low';
+const AGY_TIMEOUT_MS = Number.parseInt(process.env.AGY_TIMEOUT_MS || '45000', 10);
+const GEMINI_MIN_SCORE = Number.parseInt(process.env.GEMINI_MIN_SCORE || '7', 10);
+const GEMINI_TARGET_SCORE = Number.parseInt(process.env.GEMINI_TARGET_SCORE || '9', 10);
+const GEMINI_MAX_REVISIONS = Number.parseInt(process.env.GEMINI_MAX_REVISIONS || '5', 10);
+
+const UK_SPELLING_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bDefense\b/g, 'Defence'],
+  [/\bdefense\b/g, 'defence'],
+  [/\bOrganization(s?)\b/g, 'Organisation$1'],
+  [/\borganization(s?)\b/g, 'organisation$1'],
+  [/\bOrganizer(s?)\b/g, 'Organiser$1'],
+  [/\borganizer(s?)\b/g, 'organiser$1'],
+  [/\bAnalyz(e|es|ed|ing)\b/g, 'Analys$1'],
+  [/\banalyz(e|es|ed|ing)\b/g, 'analys$1'],
+  [/\bRecogniz(e|es|ed|ing)\b/g, 'Recognis$1'],
+  [/\brecogniz(e|es|ed|ing)\b/g, 'recognis$1'],
+  [/\bCenter(s?)\b/g, 'Centre$1'],
+  [/\bcenter(s?)\b/g, 'centre$1'],
+  [/\bColor(s?)\b/g, 'Colour$1'],
+  [/\bcolor(s?)\b/g, 'colour$1'],
+  [/\bProgram(s?)\b/g, 'Programme$1'],
+  [/\bprogram(s?)\b/g, 'programme$1'],
+];
+
+/**
+ * Normalizes common American spellings to British English in AI-generated prose.
+ */
+export function normalizeUkEnglish(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of UK_SPELLING_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+/**
+ * Parses Gemini's JSON validation response (handling optional markdown code fences)
+ * and enforces the approval threshold.
+ */
+export function parseGeminiValidationResponse(
+  rawText: string,
+  model: string,
+  minScore: number = GEMINI_MIN_SCORE
+): GeminiValidationResult {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const jsonStart = cleaned.indexOf('{');
+  const jsonEnd = cleaned.lastIndexOf('}');
+  if (jsonStart === -1 || jsonEnd === -1 || jsonEnd <= jsonStart) {
+    return {
+      status: 'error',
+      model,
+      issues: ['Gemini validator returned non-JSON output'],
+      ukSpellingFixes: [],
+      reason: 'unparseable response',
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(cleaned.slice(jsonStart, jsonEnd + 1)) as {
+      approved?: unknown;
+      score?: unknown;
+      issues?: unknown;
+      ukSpellingFixes?: unknown;
+      suggestedLead?: unknown;
+    };
+    const score = typeof parsed.score === 'number' ? parsed.score : 0;
+    const issues = Array.isArray(parsed.issues)
+      ? parsed.issues.filter((i): i is string => typeof i === 'string')
+      : [];
+    const ukSpellingFixes = Array.isArray(parsed.ukSpellingFixes)
+      ? parsed.ukSpellingFixes.filter((i): i is string => typeof i === 'string')
+      : [];
+    const suggestedLead =
+      typeof parsed.suggestedLead === 'string' ? parsed.suggestedLead : null;
+    const approved = Boolean(parsed.approved) && score >= minScore;
+
+    return {
+      status: approved ? 'approved' : 'rejected',
+      model,
+      score,
+      issues,
+      ukSpellingFixes,
+      suggestedLead,
+      reason: approved
+        ? `score ${score}/10`
+        : `rejected (score ${score}/10, threshold ${minScore}/10)`,
+    };
+  } catch {
+    return {
+      status: 'error',
+      model,
+      issues: ['Gemini validator JSON failed to parse'],
+      ukSpellingFixes: [],
+      reason: 'invalid JSON',
+    };
+  }
+}
+
+/**
+ * Runs a single non-interactive prompt through the local Antigravity CLI (`agy`).
+ * Mirrors the PersonalHealth pattern (`--sandbox --disable-slash-commands`, no `--effort`
+ * on effort-suffixed model IDs, strict timeout).
+ */
+function runAgyValidator(prompt: string, model: string, timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '-p',
+      prompt,
+      '--sandbox',
+      '--disable-slash-commands',
+      '--no-server',
+      '--model',
+      model,
+    ];
+    const child = spawn(AGY_BIN, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: process.env,
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGTERM');
+      reject(new Error(`agy timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`agy exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
+        return;
+      }
+      resolve(stdout.trim());
+    });
+  });
+}
+
+/**
+ * Validates a generated LinkedIn post using Gemini via:
+ *   1. Local Antigravity CLI (`agy`, subscription-backed, zero API key required) — default
+ *   2. Gemini Interactions REST API (`gemini-4-hydrogen`) when `GEMINI_API_KEY` is set
+ *      and `agy` is unavailable.
+ */
+export async function validateWithGemini(
+  post: SimulatedLinkedinPost,
+  options?: { apiKey?: string; model?: string; minScore?: number; preferAgy?: boolean }
+): Promise<GeminiValidationResult> {
+  const apiKey = (options?.apiKey ?? process.env.GEMINI_API_KEY)?.trim();
+  const preferAgy = options?.preferAgy ?? fs.existsSync(AGY_BIN);
+  const minScore = options?.minScore ?? GEMINI_MIN_SCORE;
+
+  const prompt = `You are the senior editorial validator for Cyber Scotland Connect's LinkedIn page.
+Review the draft LinkedIn post and first comment below. Be strict, practical, and concise.
+
+Check all five criteria:
+1. British English spelling (e.g. defence, organisation, programme, centre, recognise, analyse — flag US spellings).
+2. Plain-spoken Scottish cybersecurity practitioner voice (no corporate buzzwords, no bot-like stiffness, no hype, not amateurish or repetitive).
+3. Brand accuracy: must use "Cyber Scotland Connect" / "#CyberScotlandConnect" (never standalone "CSC" or "#CyberScotland"), and never claim Cyber Scotland Connect hosts chapters in Aberdeen.
+4. No obvious AI slop or hallucinated facts/exaggerations.
+5. Strong scannability and above-the-fold clarity.
+
+Return ONLY valid JSON matching this exact schema (no markdown fences, no commentary, no preamble):
+{
+  "approved": true,
+  "score": 8,
+  "issues": [],
+  "ukSpellingFixes": [],
+  "suggestedLead": "If score < 9, write one crisp, accurate, plain-spoken British English replacement opening line (max 26 words, zero emojis, zero exclamation marks, zero hashtags, zero parentheses/brackets, no bare @) that fixes every issue you flagged; otherwise null."
+}
+
+Post stream: ${post.stream}
+Headline: ${post.headline}
+
+--- DRAFT POST BODY ---
+${post.postBody}
+
+--- DRAFT FIRST COMMENT ---
+${post.firstComment}`;
+
+  if (preferAgy && fs.existsSync(AGY_BIN)) {
+    const agyModel = options?.model || AGY_VALIDATOR_MODEL;
+    try {
+      const outputText = await runAgyValidator(prompt, agyModel, AGY_TIMEOUT_MS);
+      const result = parseGeminiValidationResponse(outputText, `agy:${agyModel}`, minScore);
+      if (result.status !== 'error' || !apiKey) {
+        return result;
+      }
+    } catch (err) {
+      if (!apiKey) {
+        return {
+          status: 'error',
+          model: `agy:${agyModel}`,
+          issues: [`agy validator failed: ${err instanceof Error ? err.message : String(err)}`],
+          ukSpellingFixes: [],
+          reason: 'agy error',
+        };
+      }
+    }
+  }
+
+  if (!apiKey) {
+    return {
+      status: 'skipped',
+      issues: [],
+      ukSpellingFixes: [],
+      reason: 'neither agy CLI nor GEMINI_API_KEY available',
+    };
+  }
+
+  const model = options?.model || GEMINI_VALIDATOR_MODEL;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        model,
+        store: false,
+        input: prompt,
+      }),
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      const errText = await res.text();
+      return {
+        status: 'error',
+        model,
+        issues: [`Gemini API HTTP ${res.status}: ${errText.slice(0, 200)}`],
+        ukSpellingFixes: [],
+        reason: `HTTP ${res.status}`,
+      };
+    }
+
+    const data = (await res.json()) as {
+      output_text?: string;
+      steps?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+    };
+    let outputText = data.output_text || '';
+    if (!outputText && Array.isArray(data.steps)) {
+      const lastTexts = data.steps
+        .flatMap((s) => s.content || [])
+        .filter((c) => c.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text as string);
+      outputText = lastTexts.join('\n');
+    }
+    return parseGeminiValidationResponse(outputText, model, minScore);
+  } catch (err) {
+    return {
+      status: 'error',
+      model,
+      issues: [`Gemini request failed: ${err instanceof Error ? err.message : String(err)}`],
+      ukSpellingFixes: [],
+      reason: 'request error',
+    };
+  }
+}
+
+/**
+ * Uploads a local PNG image to LinkedIn's /rest/images API and returns its `urn:li:image:...` URN.
+ */
+async function uploadLinkedinImage(
+  token: string,
+  orgUrn: string,
+  imagePath: string
+): Promise<string | null> {
+  try {
+    const initRes = await fetch(
+      'https://api.linkedin.com/rest/images?action=initializeUpload',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Restli-Protocol-Version': '2.0.0',
+          'Linkedin-Version': '202611',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          initializeUploadRequest: { owner: orgUrn },
+        }),
+      }
+    );
+    if (!initRes.ok) {
+      console.warn(
+        `⚠️  [IMAGE] initializeUpload failed (${initRes.status}): ${await initRes.text()}`
+      );
+      return null;
+    }
+    const initData = (await initRes.json()) as {
+      value?: { uploadUrl?: string; image?: string };
+    };
+    const uploadUrl = initData.value?.uploadUrl;
+    const imageUrn = initData.value?.image;
+    if (!uploadUrl || !imageUrn) return null;
+
+    const bytes = fs.readFileSync(imagePath);
+    const putRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'image/png',
+      },
+      body: bytes,
+    });
+    if (!putRes.ok) {
+      console.warn(`⚠️  [IMAGE] PUT upload failed (${putRes.status})`);
+      return null;
+    }
+    return imageUrn;
+  } catch (err) {
+    console.warn('⚠️  [IMAGE] Upload error:', err);
+    return null;
+  }
+}
 
 /**
  * Banned AI-slop words and phrases. Any generated slot or post body containing
@@ -1132,7 +1491,8 @@ export function validateLittleTextFormat(params: {
 /**
  * Queries local Ollama for a single crisp practitioner sentence slot if --ai is requested
  * and Ollama is reachable; otherwise returns null so the deterministic practitioner hook runs.
- * Passes a step-specific structural directive so consecutive cadence steps never sound alike.
+ * Uses a local-friendly timeout for Apple Silicon cold loads, tries the fallback model if
+ * the primary fails, and validates against the anti-slop lexicon and number hallucinations.
  */
 async function generateAiPractitionerHook(
   promptContext: string,
@@ -1140,38 +1500,64 @@ async function generateAiPractitionerHook(
   enableAi: boolean
 ): Promise<string | null> {
   if (!enableAi) return null;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`${LOCAL_AI_BASE_URL}/api/generate`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: LOCAL_AI_MODEL,
-        stream: false,
-        prompt: `Write ONE plain-spoken, concrete sentence (maximum 24 words) for Scottish cybersecurity practitioners.
+
+  const modelsToTry = Array.from(new Set([LOCAL_AI_MODEL, LOCAL_AI_FALLBACK_MODEL])).filter(
+    Boolean
+  );
+  const sourceDigits = new Set(promptContext.match(/\b\d+\b/g) || []);
+  const prompt = `Write ONE plain-spoken, concrete sentence (maximum 24 words) for Scottish cybersecurity practitioners on LinkedIn.
 Angle directive: ${stepDirective}
 Strict rules:
-- Zero emojis, zero exclamation marks, zero hashtags.
-- Never use words like thrilled, delve, testament, landscape, game-changer, elevate, unleash, dive in, or "not just X, it's Y".
-- Sound like a pragmatic security engineer in Edinburgh or Glasgow.
+- Zero emojis, zero exclamation marks, zero hashtags, zero quotes around the whole sentence, zero parentheses or brackets.
+- Always use British English spelling (defence, organisation, programme, centre, recognise, analyse).
+- Do NOT invent any numbers, dates, or counts that are not present in the Context below.
+- Do NOT say "before [month]" if events happen during that month. Do NOT say "our events" for partner or community events.
+- Never mention Aberdeen when writing about Cyber Scotland Connect chapters, meetups, directories, or venues.
+- Include ALL cities/formats listed (including Virtual when present).
+- Never use stiff filler like "should consider attending", "stay informed", "share knowledge effectively", or words like thrilled, excited, delighted, delve, testament, tapestry, beacon, landscape, game-changer, elevate, unleash, foster, dive in, cutting-edge, or "not just X, it's Y".
+- Avoid stiff templates like "coming up across". Sound like a pragmatic security engineer in Edinburgh or Glasgow speaking to peers.
 
 Context: ${promptContext}
 
-One sentence:`,
-      }),
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { response?: string };
-    const candidate = data.response?.trim().replace(/^["']|["']$/g, '');
-    if (!candidate || candidate.length < 15 || candidate.length > 200) return null;
-    if (!validateAntiSlop(candidate).passed) return null;
-    return candidate;
-  } catch {
-    return null;
+One sentence:`;
+
+  for (const model of modelsToTry) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), LOCAL_AI_TIMEOUT_MS);
+      const res = await fetch(`${LOCAL_AI_BASE_URL}/api/generate`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          options: {
+            temperature: 0.7,
+            top_p: 0.9,
+          },
+          prompt,
+        }),
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = (await res.json()) as { response?: string };
+      const rawLine = data.response?.split('\n').map((l) => l.trim()).find(Boolean) || '';
+      const candidate = normalizeUkEnglish(rawLine.replace(/^["'“”]+|["'“”]+$/g, '').trim());
+      if (!candidate || candidate.length < 20 || candidate.length > 220) continue;
+      if (/[!#]/.test(candidate)) continue;
+      if (!validateAntiSlop(candidate).passed) continue;
+
+      // Reject any standalone numbers invented by the model that aren't in the source context
+      const candidateDigits = candidate.match(/\b\d+\b/g) || [];
+      if (candidateDigits.some((d) => !sourceDigits.has(d))) continue;
+
+      return candidate;
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
 /**
@@ -1471,6 +1857,50 @@ export async function buildCscCadencePost(
 }
 
 /**
+ * Splits upcoming digest candidates into imminent (<= 14 days) and newly-listed
+ * (> 14 days and not yet recorded in the promotion ledger).
+ * Shared by `main()` and `buildWeeklyDigestPost()` so empty digests are skipped gracefully.
+ */
+export function selectWeeklyDigestEvents(
+  events: RichEventRecord[],
+  refDate: string,
+  ledger: LinkedinLedgerEntry[]
+): {
+  next14DaysEvents: RichEventRecord[];
+  newlyTrackedFurtherOut: RichEventRecord[];
+  combinedEvents: RichEventRecord[];
+} {
+  const fourteenDaysObj = new Date(`${refDate}T00:00:00Z`);
+  fourteenDaysObj.setUTCDate(fourteenDaysObj.getUTCDate() + 14);
+  const fourteenDayCutoff = fourteenDaysObj.toISOString().slice(0, 10);
+
+  const ledgerSlugs = new Set(ledger.flatMap((entry) => entry.eventSlugs));
+
+  const next14DaysEvents = events.filter((e) => e.date <= fourteenDayCutoff);
+  const newlyTrackedFurtherOut = events.filter(
+    (e) => e.date > fourteenDayCutoff && !ledgerSlugs.has(e.slug)
+  );
+  return {
+    next14DaysEvents,
+    newlyTrackedFurtherOut,
+    combinedEvents: [...next14DaysEvents, ...newlyTrackedFurtherOut],
+  };
+}
+
+const WEEKLY_DIGEST_ANGLES = [
+  'Highlight the sharpest technical topic or workshop in this batch without repeating event counts.',
+  'Note the geographic spread or virtual accessibility across Scotland in a calm, peer-to-peer tone.',
+  'Frame this batch as a practical shortlist worth putting in the calendar before seats fill.',
+  'Point out the mix of defensive, leadership, or hands-on practitioner sessions on offer.',
+  'Lead with why this week or month is a good moment to reconnect with the Scottish cyber community.',
+];
+
+function deterministicWeekIndex(refDate: string, stream: string): number {
+  const hash = crypto.createHash('sha256').update(`${stream}:${refDate}`).digest();
+  return hash[0] % 5;
+}
+
+/**
  * Builds Stream B (Official CSC Partner Roundup) or Stream C (Community & Ecosystem Roundup).
  * Splits events into two anti-fatigue sections:
  *   1. 📅 Next 14 Days (imminent window)
@@ -1482,32 +1912,37 @@ export async function buildWeeklyDigestPost(
   options?: { enableAi?: boolean; windowDays?: number; referenceDate?: string }
 ): Promise<SimulatedLinkedinPost> {
   const refDate = options?.referenceDate || new Date().toISOString().slice(0, 10);
-  const fourteenDaysObj = new Date(`${refDate}T00:00:00Z`);
-  fourteenDaysObj.setUTCDate(fourteenDaysObj.getUTCDate() + 14);
-  const fourteenDayCutoff = fourteenDaysObj.toISOString().slice(0, 10);
-
-  const ledgerSlugs = new Set(loadLedger().flatMap((entry) => entry.eventSlugs));
-
-  const next14DaysEvents = events.filter((e) => e.date <= fourteenDayCutoff);
-  const newlyTrackedFurtherOut = events.filter(
-    (e) => e.date > fourteenDayCutoff && !ledgerSlugs.has(e.slug)
+  const { next14DaysEvents, newlyTrackedFurtherOut, combinedEvents } = selectWeeklyDigestEvents(
+    events,
+    refDate,
+    loadLedger()
   );
 
-  const combinedEvents = [...next14DaysEvents, ...newlyTrackedFurtherOut];
   const orgNames = combinedEvents.map((e) => e.partnerName);
+  const uniqueOrgNames = Array.from(new Set(orgNames.filter(Boolean)));
+  const singleOrganiser = uniqueOrgNames.length === 1 ? uniqueOrgNames[0] : null;
   const resolvedTags = collectResolvedOrgTags(['Cyber Scotland Connect', ...orgNames]);
 
-  const cities = Array.from(new Set(combinedEvents.map((e) => e.city))).join(', ');
+  const citiesList = Array.from(new Set(combinedEvents.map((e) => e.city).filter(Boolean)));
+  const cities = citiesList.join(', ');
+  const angleIdx = deterministicWeekIndex(refDate, stream);
+  const titlesSummary = combinedEvents
+    .map((e) => `${e.title} (${formatReadableUkDate(e.date)}, ${e.city})`)
+    .join('; ');
   const aiHook = await generateAiPractitionerHook(
-    `Weekly ${stream} roundup of ${combinedEvents.length} Scottish cybersecurity events across ${cities}`,
-    `Summarize the mix of upcoming ${stream} events across ${cities} in one grounded sentence.`,
+    `${stream === 'partners' ? 'Third-party official partner' : 'Third-party Scottish grassroots community'} radar (${combinedEvents.length} events across ${cities || 'Scotland'}): ${titlesSummary}`,
+    WEEKLY_DIGEST_ANGLES[angleIdx],
     Boolean(options?.enableAi)
   );
 
+  // Deduplicate repeated organiser tag when every event in the batch belongs to one org
   const formatEventBullet = (ev: RichEventRecord) => {
-    const orgMention = formatLinkedinMention(ev.partnerName);
     const dateStr = formatReadableUkDate(ev.date);
     const accessBadge = ev.accessType !== 'Open/Public' ? ` · ${ev.accessType}` : '';
+    if (singleOrganiser) {
+      return `• ${dateStr} — ${ev.title} · ${ev.city}${accessBadge}`;
+    }
+    const orgMention = formatLinkedinMention(ev.partnerName);
     return `• ${dateStr} — ${ev.title} · ${ev.city} · ${orgMention}${accessBadge}`;
   };
 
@@ -1528,9 +1963,41 @@ export async function buildWeeklyDigestPost(
     ? `[WEEKLY OFFICIAL PARTNER RADAR] ${combinedEvents.length} Partner Events (${next14DaysEvents.length} Next 14d · ${newlyTrackedFurtherOut.length} New)`
     : `[WEEKLY SCOTTISH CYBER COMMUNITY RADAR] ${combinedEvents.length} Ecosystem Events (${next14DaysEvents.length} Next 14d · ${newlyTrackedFurtherOut.length} New)`;
 
-  const introLine = isPartnerStream
-    ? `🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${combinedEvents.length} Scottish cyber partner sessions coming up across ${cities}:`
-    : `🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${combinedEvents.length} Scottish cyber meetups & community sessions coming up across ${cities}:`;
+  const whereClause = cities ? ` across ${cities}` : ' across Scotland';
+  const singleOrgTag = singleOrganiser ? formatLinkedinMention(singleOrganiser) : null;
+  const fallbackPartnerIntros = [
+    `🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${combinedEvents.length} upcoming partner sessions${whereClause}:`,
+    `A few worth blocking out${whereClause} — ${combinedEvents.length} partner sessions on the calendar:`,
+    `Scottish cyber partner calendar update${whereClause} (${combinedEvents.length} sessions):`,
+    `${combinedEvents.length} partner-run security sessions coming up${whereClause}:`,
+    `This week's partner radar — ${combinedEvents.length} sessions on the schedule${whereClause}:`,
+  ];
+  const fallbackCommunityIntros = [
+    `🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${combinedEvents.length} grassroots cyber meetups & sessions${whereClause}:`,
+    `Community calendar roundup${whereClause} — ${combinedEvents.length} sessions open for registration:`,
+    `A solid mix of Scottish infosec meetups coming up${whereClause} (${combinedEvents.length} listed):`,
+    `${combinedEvents.length} community-led security gatherings on the radar${whereClause}:`,
+    `Here is what the Scottish cyber community has scheduled${whereClause}:`,
+  ];
+
+  // Keep the opener to a single line so LinkedIn's first event bullet stays above the fold (<= line 3)
+  const rawLead =
+    aiHook ||
+    (isPartnerStream
+      ? fallbackPartnerIntros[angleIdx]
+      : fallbackCommunityIntros[angleIdx]);
+  const introLine =
+    singleOrgTag && !rawLead.includes(singleOrgTag)
+      ? `${rawLead.replace(/[:.]$/, '')} from ${singleOrgTag}:`
+      : rawLead;
+
+  const fallbackClosers = [
+    `Links and registration pages are in the first comment.`,
+    `Direct links are in the first comment — flag anything we missed below.`,
+    `Full calendar and direct sign-up links sit in the first comment.`,
+    `Sign-up links are in the first comment. Running a Scottish meetup or CFP? Drop it below.`,
+    `Registration links below in the first comment — let us know if your event should be listed.`,
+  ];
 
   const digestCorpus = combinedEvents.map((e) => `${e.title} ${e.bodyText}`).join(' ');
   const digestHashtagLine = selectContextualHashtags({
@@ -1541,9 +2008,8 @@ export async function buildWeeklyDigestPost(
 
   const postBody = [
     introLine,
-    aiHook || undefined,
     sections.join('\n\n'),
-    `Registration links are in the first comment 👇 Know a Scottish infosec meetup or CFP we should list? Drop it below.\n\n${digestHashtagLine}`,
+    `${fallbackClosers[angleIdx]}\n\n${digestHashtagLine}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -2085,6 +2551,14 @@ async function main() {
   const rawWindow = windowIdx !== -1 ? Number.parseInt(args[windowIdx + 1], 10) : 60;
   const windowDays = Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : 60;
 
+  const draftOutIdx = args.indexOf('--draft-out');
+  const draftOutDir = draftOutIdx !== -1 && args[draftOutIdx + 1] ? args[draftOutIdx + 1] : '';
+
+  const cardsOutIdx = args.indexOf('--cards-out');
+  const cardsOutDir = cardsOutIdx !== -1 && args[cardsOutIdx + 1] ? args[cardsOutIdx + 1] : '';
+
+  const enableGeminiValidate = args.includes('--gemini-validate');
+
   const maxDateObj = new Date(`${referenceDate}T00:00:00Z`);
   maxDateObj.setUTCDate(maxDateObj.getUTCDate() + windowDays);
   const maxDateStr = maxDateObj.toISOString().slice(0, 10);
@@ -2175,13 +2649,22 @@ async function main() {
     const partnerEvents = upcoming
       .filter((e) => classifyPromotionStream(e) === 'partners' && e.date <= maxDateStr)
       .slice(0, 6);
-    if (partnerEvents.length > 0) {
+    const { combinedEvents } = selectWeeklyDigestEvents(
+      partnerEvents,
+      referenceDate,
+      initialLedger
+    );
+    if (combinedEvents.length > 0) {
       generatedPosts.push(
         await buildWeeklyDigestPost('partners', partnerEvents, {
           enableAi,
           windowDays,
           referenceDate,
         })
+      );
+    } else if (partnerEvents.length > 0) {
+      console.log(
+        `ℹ️  [SKIPPED] partners digest — ${partnerEvents.length} upcoming event(s) are all >14d out and already recorded in ledger.`
       );
     }
   }
@@ -2195,13 +2678,22 @@ async function main() {
     const communityEvents = upcoming
       .filter((e) => classifyPromotionStream(e) === 'community' && e.date <= maxDateStr)
       .slice(0, 6);
-    if (communityEvents.length > 0) {
+    const { combinedEvents } = selectWeeklyDigestEvents(
+      communityEvents,
+      referenceDate,
+      initialLedger
+    );
+    if (combinedEvents.length > 0) {
       generatedPosts.push(
         await buildWeeklyDigestPost('community', communityEvents, {
           enableAi,
           windowDays,
           referenceDate,
         })
+      );
+    } else if (communityEvents.length > 0) {
+      console.log(
+        `ℹ️  [SKIPPED] community digest — ${communityEvents.length} upcoming event(s) are all >14d out and already recorded in ledger.`
       );
     }
   }
@@ -2231,6 +2723,236 @@ async function main() {
     }
   }
 
+  // Optional: render branded 1200x627 PNG cards for each generated post
+  if (cardsOutDir && generatedPosts.length > 0) {
+    const absCardsDir = path.isAbsolute(cardsOutDir)
+      ? cardsOutDir
+      : path.join(REPO_ROOT, cardsOutDir);
+    const eventsBySlug = new Map(upcoming.map((e) => [e.slug, e]));
+    for (const post of generatedPosts) {
+      const safeKey = post.ledgerKey.replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const cardPath = path.join(absCardsDir, `${safeKey}.png`);
+      const linkedEvents = post.eventSlugs
+        .map((slug) => eventsBySlug.get(slug))
+        .filter((e): e is RichEventRecord => Boolean(e));
+
+      let eyebrow = 'Cyber Scotland Connect';
+      let cardHeadline = post.headline.replace(/^\[[^\]]+\]\s*/, '');
+      let subline: string | undefined;
+      let rows: CardEventRow[] = [];
+
+      if (post.stream === 'csc' && linkedEvents[0]) {
+        const ev = linkedEvents[0];
+        eyebrow = `CSC Meetup · ${(post.cadenceStep || 'upcoming').toUpperCase()}`;
+        cardHeadline = ev.title;
+        subline = `${formatReadableUkDate(ev.date)} · ${ev.time || '17:30 GMT'} · ${ev.hostVenueName || ev.city}`;
+        rows = ev.speakers.slice(0, 4).map((s) => ({
+          dateLabel: s.name,
+          title: s.talkTitle,
+          meta: s.company || ev.city,
+        }));
+      } else if (post.stream === 'partners' || post.stream === 'community') {
+        eyebrow =
+          post.stream === 'partners' ? 'Weekly Partner Radar' : 'Scottish Community Radar';
+        cardHeadline = `${linkedEvents.length} Upcoming Cyber Session${linkedEvents.length === 1 ? '' : 's'}`;
+        subline = `Curated from ${post.stream === 'partners' ? 'Official CSC Partners' : 'Scottish grassroots groups'}`;
+        rows = linkedEvents.slice(0, 4).map((ev) => ({
+          dateLabel: formatReadableUkDate(ev.date).replace(/,?\s*20\d{2}$/, ''),
+          title: ev.title,
+          meta: ev.city || ev.partnerName,
+        }));
+      } else {
+        const pillar = post.evergreenPillar || 'catalogue';
+        eyebrow = `Platform Spotlight · ${pillar.toUpperCase()}`;
+        const pillarRows: Record<EvergreenPillar, { subline: string; rows: CardEventRow[] }> = {
+          catalogue: {
+            subline: 'How to get your meetup, society, or CFP listed free',
+            rows: [
+              { dateLabel: '01 · GitHub PR', title: 'Add a markdown file under src/content/events/', meta: '2 minutes' },
+              { dateLabel: '02 · Discord Drop', title: 'Post the event URL in events-scotland for ingestion', meta: 'Automated' },
+              { dateLabel: '03 · Syndicate', title: 'Plug our RSS & iCal feeds into your own server', meta: '96 feeds' },
+            ],
+          },
+          directory: {
+            subline: 'Scotland’s open-source cybersecurity event calendar',
+            rows: [
+              { dateLabel: 'Coverage', title: 'Meetups, university societies, CFPs & conferences', meta: 'Scotland-wide' },
+              { dateLabel: 'Feeds', title: 'Live RSS and iCal subscriptions with zero sign-up', meta: 'Open format' },
+              { dateLabel: 'Verification', title: 'Postcode-checked Scottish listings updated weekly', meta: 'Automated' },
+            ],
+          },
+          discord: {
+            subline: 'Peer-to-peer chat and dual automated event channels',
+            rows: [
+              { dateLabel: 'CSC Channel', title: 'Official Edinburgh, Glasgow & Dundee meetup updates', meta: 'Zero spam' },
+              { dateLabel: 'Scotland Feed', title: 'Curated alerts for partner & community gatherings', meta: 'Live feed' },
+              { dateLabel: 'Community', title: 'Practitioners, students & career switchers welcome', meta: 'Free forever' },
+            ],
+          },
+          mission: {
+            subline: 'Community infrastructure with no paywall or sales pitch',
+            rows: [
+              { dateLabel: 'Zero-Sales', title: 'No vendor pitches — talks come from practitioners', meta: 'Charter' },
+              { dateLabel: 'Accessible', title: 'WCAG AAA site design and venue access notes', meta: 'Inclusive' },
+              { dateLabel: 'Open Source', title: 'MIT-licensed website, discovery engine & templates', meta: 'GitHub' },
+            ],
+          },
+          speakers: {
+            subline: 'Share what you built, broke, or learned in the field',
+            rows: [
+              { dateLabel: 'Chapters', title: 'Edinburgh, Glasgow & Dundee evening meetups', meta: 'In person' },
+              { dateLabel: 'Formats', title: 'Lightning talks, war stories & technical deep-dives', meta: 'All levels' },
+              { dateLabel: 'First-Timers', title: 'Friendly crowd and moderator support before you speak', meta: 'Welcome' },
+            ],
+          },
+          sponsors: {
+            subline: 'Keeping community meetups free at the point of entry',
+            rows: [
+              { dateLabel: 'Venue Hosts', title: 'Space and access across Edinburgh, Glasgow & Dundee', meta: 'Community' },
+              { dateLabel: 'Food & Drinks', title: 'Simple hospitality so attendees can come after work', meta: 'Free entry' },
+              { dateLabel: 'Zero Pitch', title: 'Supporter credit without turning talks into adverts', meta: 'Trusted' },
+            ],
+          },
+        };
+        subline = pillarRows[pillar].subline;
+        rows = pillarRows[pillar].rows;
+      }
+
+      const rendered = renderLinkedinCardPng({
+        stream: post.stream,
+        eyebrow,
+        headline: cardHeadline,
+        subline,
+        rows,
+        outputPath: cardPath,
+      });
+      if (rendered) {
+        post.cardImagePath = rendered;
+      }
+    }
+  }
+
+  // Optional: run Gemini editorial validator + critique-and-polish loop (up to GEMINI_MAX_REVISIONS rounds targeting >= GEMINI_TARGET_SCORE/10)
+  if (enableGeminiValidate && generatedPosts.length > 0) {
+    for (const post of generatedPosts) {
+      let bestPostBody = post.postBody;
+      let bestApiReadyBody = post.apiReadyPostBody;
+      let gemini = await validateWithGemini(post);
+      post.geminiValidation = gemini;
+      console.log(
+        `🔄 [GEMINI LOOP] ${post.ledgerKey} round 1/${GEMINI_MAX_REVISIONS}: ${gemini.status.toUpperCase()} (${gemini.reason || 'n/a'})`
+      );
+
+      for (
+        let round = 2;
+        round <= GEMINI_MAX_REVISIONS &&
+        (gemini.status === 'rejected' ||
+          (gemini.status === 'approved' && (gemini.score ?? 0) < GEMINI_TARGET_SCORE));
+        round++
+      ) {
+        let candidateLead = gemini.suggestedLead
+          ? normalizeUkEnglish(
+              gemini.suggestedLead
+                .replace(/^["'“”]+|["'“”]+$/g, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+            )
+          : null;
+
+        // If Gemini did not supply a usable suggestedLead, ask local Ollama to rewrite the lead with Gemini's critique
+        if (!candidateLead && enableAi) {
+          const critique = gemini.issues.join('; ');
+          candidateLead = await generateAiPractitionerHook(
+            `Rewrite this opening line for a ${post.stream} LinkedIn post. Current line: "${post.postBody.split('\n')[0]}". Fix these exact editor notes: ${critique}`,
+            'Write one direct, factually accurate, British English opening line that fixes every note above.',
+            true
+          );
+        }
+
+        if (!candidateLead || !validateAntiSlop(candidateLead).passed) {
+          break;
+        }
+
+        // Preserve any single-organiser @mention tag without duplicating the org name
+        const lines = post.postBody.split('\n\n');
+        const oldLead = lines[0];
+        const trailingOrgMatch = oldLead.match(/from (@[^:]+):$/);
+        let cleanLead = candidateLead;
+        if (trailingOrgMatch) {
+          const mentionTag = trailingOrgMatch[1];
+          const plainName = mentionTag.slice(1);
+          if (cleanLead.includes(mentionTag)) {
+            // already tagged cleanly
+          } else if (cleanLead.toLowerCase().includes(plainName.toLowerCase())) {
+            cleanLead = cleanLead.replace(
+              new RegExp(plainName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+              mentionTag
+            );
+          } else {
+            cleanLead = `${cleanLead.replace(/[:.]$/, '')} from ${mentionTag}:`;
+          }
+        }
+
+        // Apply replacement to the opening line (or second paragraph for evergreen posts if line 1 is already strong)
+        const revisedBody = [cleanLead, ...lines.slice(1)].join('\n\n');
+        const revisedApiBody = convertToApiUrnPostBody(revisedBody, post.resolvedTags);
+        const slopCheck = validateAntiSlop(`${revisedBody}\n${post.firstComment}`);
+        const banCheck = validateAntiBanCompliance({
+          postBody: revisedBody,
+          firstComment: post.firstComment,
+          resolvedTags: post.resolvedTags,
+          resolvedSpeakerTags: post.resolvedSpeakerTags,
+        });
+        const linterCheck = validateLittleTextFormat({
+          stream: post.stream,
+          postBody: revisedBody,
+          apiReadyPostBody: revisedApiBody,
+          firstComment: post.firstComment,
+        });
+
+        if (!slopCheck.passed || !banCheck.passed || !linterCheck.passed) {
+          console.log(
+            `⚠️  [GEMINI LOOP] ${post.ledgerKey} round ${round}: candidate failed deterministic gates — stopping loop.`
+          );
+          break;
+        }
+
+        const candidatePost: SimulatedLinkedinPost = {
+          ...post,
+          postBody: revisedBody,
+          apiReadyPostBody: revisedApiBody,
+        };
+        const nextGemini = await validateWithGemini(candidatePost);
+        console.log(
+          `🔄 [GEMINI LOOP] ${post.ledgerKey} round ${round}/${GEMINI_MAX_REVISIONS}: ${nextGemini.status.toUpperCase()} (${nextGemini.reason || 'n/a'})`
+        );
+
+        if ((nextGemini.score ?? 0) >= (gemini.score ?? 0)) {
+          bestPostBody = revisedBody;
+          bestApiReadyBody = revisedApiBody;
+          post.postBody = bestPostBody;
+          post.apiReadyPostBody = bestApiReadyBody;
+          post.antiSlopValidation = {
+            ...post.antiSlopValidation,
+            passed: slopCheck.passed,
+            violations: slopCheck.violations,
+          };
+          post.antiBanCompliance = banCheck;
+          post.littleTextValidation = linterCheck;
+          gemini = nextGemini;
+          post.geminiValidation = gemini;
+        } else {
+          // Stop if revision regressed
+          break;
+        }
+      }
+
+      if (gemini.status === 'rejected' && !isSimulateMode) {
+        post.publishReady = false;
+      }
+    }
+  }
+
   if (isJsonMode) {
     console.log(JSON.stringify(generatedPosts, null, 2));
     return;
@@ -2247,6 +2969,59 @@ async function main() {
 
   for (const post of generatedPosts) {
     console.log(renderSimulationCard(post));
+    if (post.cardImagePath) {
+      console.log(`🖼️  Card PNG: ${post.cardImagePath}`);
+    }
+    if (post.geminiValidation) {
+      const g = post.geminiValidation;
+      console.log(
+        `🔎 Gemini Validator [${g.status.toUpperCase()}]: ${g.reason || ''}${g.issues.length ? ` | Issues: ${g.issues.join('; ')}` : ''}${g.ukSpellingFixes.length ? ` | UK spelling: ${g.ukSpellingFixes.join('; ')}` : ''}`
+      );
+    }
+  }
+
+  if (draftOutDir && generatedPosts.length > 0) {
+    const absDraftDir = path.isAbsolute(draftOutDir)
+      ? draftOutDir
+      : path.join(REPO_ROOT, draftOutDir);
+    fs.mkdirSync(absDraftDir, { recursive: true });
+    const draftPath = path.join(absDraftDir, `${referenceDate}-${targetStream}.md`);
+    const draftMd = [
+      `# LinkedIn Promotion Bundle — ${referenceDate} (${targetStream})`,
+      ``,
+      `- Mode: ${isSimulateMode ? 'SIMULATION / DRAFT' : 'LIVE'}`,
+      `- AI Enabled: ${enableAi ? `yes (${LOCAL_AI_MODEL})` : 'no'}`,
+      `- Gemini Validator: ${enableGeminiValidate ? (fs.existsSync(AGY_BIN) ? `agy (${AGY_VALIDATOR_MODEL})` : process.env.GEMINI_API_KEY ? GEMINI_VALIDATOR_MODEL : 'requested (unavailable)') : 'off'}`,
+      `- Posts Generated: ${generatedPosts.length}`,
+      ``,
+      ...generatedPosts.map((post) =>
+        [
+          `## ${post.headline}`,
+          ``,
+          `- Stream: \`${post.stream}\` · Ready: ${post.publishReady ? 'YES' : 'BLOCKED'} · Copy Source: \`${post.antiSlopValidation.augmentationSource}\``,
+          `- Ledger Key: \`${post.ledgerKey}\``,
+          ...(post.cardImagePath ? [`- Card Image: \`${post.cardImagePath}\``] : []),
+          ...(post.geminiValidation
+            ? [
+                `- Gemini Verdict: \`${post.geminiValidation.status}\` (${post.geminiValidation.reason || 'n/a'})`,
+              ]
+            : []),
+          ``,
+          `### Post Copy`,
+          ``,
+          post.postBody,
+          ``,
+          `### First Comment`,
+          ``,
+          post.firstComment,
+          ``,
+          `---`,
+          ``,
+        ].join('\n')
+      ),
+    ].join('\n');
+    fs.writeFileSync(draftPath, draftMd, 'utf8');
+    console.log(`📝 Wrote draft bundle: ${draftPath}`);
   }
 
   // Hard Pre-Publish Circuit Breaker: fail non-zero if any post failed any validation gate
@@ -2276,7 +3051,36 @@ async function main() {
         continue;
       }
 
+      let uploadedImageUrn: string | null = null;
+      if (post.cardImagePath && fs.existsSync(post.cardImagePath)) {
+        uploadedImageUrn = await uploadLinkedinImage(token, orgUrn, post.cardImagePath);
+        if (uploadedImageUrn) {
+          console.log(`🖼️  [LIVE] Uploaded card image URN: ${uploadedImageUrn}`);
+        }
+      }
+
       console.log(`🚀 [LIVE] Publishing ${post.ledgerKey} to LinkedIn REST API /rest/posts...`);
+      const postPayload: Record<string, unknown> = {
+        author: orgUrn,
+        commentary: post.apiReadyPostBody,
+        visibility: 'PUBLIC',
+        distribution: {
+          feedDistribution: 'MAIN_FEED',
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
+        },
+        lifecycleState: 'PUBLISHED',
+        isReshareDisabledByAuthor: false,
+      };
+      if (uploadedImageUrn) {
+        postPayload.content = {
+          media: {
+            id: uploadedImageUrn,
+            title: post.headline.slice(0, 180),
+          },
+        };
+      }
+
       const postRes = await fetch('https://api.linkedin.com/rest/posts', {
         method: 'POST',
         headers: {
@@ -2285,18 +3089,7 @@ async function main() {
           'Linkedin-Version': '202611',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          author: orgUrn,
-          commentary: post.apiReadyPostBody,
-          visibility: 'PUBLIC',
-          distribution: {
-            feedDistribution: 'MAIN_FEED',
-            targetEntities: [],
-            thirdPartyDistributionChannels: [],
-          },
-          lifecycleState: 'PUBLISHED',
-          isReshareDisabledByAuthor: false,
-        }),
+        body: JSON.stringify(postPayload),
       });
 
       if (!postRes.ok) {

@@ -25,6 +25,7 @@
     "notify:discord:dry:scotland": "bun run scripts/notify-discord.ts --scope scotland --latest --dry-run",
     "linkedin:discover-orgs": "bun run scripts/discover-linkedin-orgs.ts --simulate",
     "linkedin:simulate": "bun run scripts/promote-linkedin.ts --simulate --stream all",
+    "linkedin:ai": "bun run scripts/promote-linkedin.ts --simulate --ai --stream all --draft-out logs/linkedin-drafts --cards-out logs/linkedin-cards --gemini-validate",
     "linkedin:simulate:csc": "bun run scripts/promote-linkedin.ts --simulate --stream csc --all-cadence",
     "linkedin:simulate:partners": "bun run scripts/promote-linkedin.ts --simulate --stream partners",
     "linkedin:simulate:community": "bun run scripts/promote-linkedin.ts --simulate --stream community",

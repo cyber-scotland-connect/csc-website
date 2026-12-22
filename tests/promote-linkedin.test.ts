@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   resolveLinkedinOrg,
@@ -26,7 +28,11 @@ import {
   buildCscCadencePost,
   buildWeeklyDigestPost,
   buildEvergreenOrgPost,
+  selectWeeklyDigestEvents,
+  normalizeUkEnglish,
+  parseGeminiValidationResponse,
 } from '../scripts/promote-linkedin';
+import { renderLinkedinCardPng } from '../scripts/linkedin-card';
 
 describe('LinkedIn Event Promotion & Anti-Slop Engine', () => {
   it('resolves LinkedIn handles and numeric API URNs for Official Partners, Sponsors, and Community Orgs', () => {
@@ -472,5 +478,85 @@ describe('LinkedIn Event Promotion & Anti-Slop Engine', () => {
     expect(shouldRunStreamOnDate('evergreen', '2026-11-01')).toBe(true); // 1st
     expect(shouldRunStreamOnDate('evergreen', '2026-11-15')).toBe(true); // 15th
     expect(shouldRunStreamOnDate('evergreen', '2026-11-24')).toBe(false); // 24th
+  });
+
+  it('skips empty digests when all further-out events are already in the ledger', () => {
+    const futureEvent = parseRichEventMarkdown(
+      path.join(process.cwd(), 'src/content/events/2027-01-12-cyberfraud-centre-mission-2027.md')
+    )!;
+    const filtered = selectWeeklyDigestEvents([futureEvent], '2026-12-22', [
+      {
+        key: 'digest:partners:2026-12-15',
+        stream: 'partners',
+        eventSlugs: [futureEvent.slug],
+        contentSha256: 'already-sent',
+        postedAt: '2026-12-15T14:00:00Z',
+        mode: 'live',
+      },
+    ]);
+    expect(filtered.next14DaysEvents).toHaveLength(0);
+    expect(filtered.newlyTrackedFurtherOut).toHaveLength(0);
+    expect(filtered.combinedEvents).toHaveLength(0);
+  });
+
+  it('normalizes American spellings to British English in AI-generated prose', () => {
+    expect(
+      normalizeUkEnglish(
+        'Four defense sessions from an organization analyzing regional cyber programs.'
+      )
+    ).toBe('Four defence sessions from an organisation analysing regional cyber programmes.');
+    expect(normalizeUkEnglish('Scottish cyber center organizers recognize this.')).toBe(
+      'Scottish cyber centre organisers recognise this.'
+    );
+  });
+
+  it('parses Gemini validator JSON verdicts and enforces the approval score threshold', () => {
+    const approved = parseGeminiValidationResponse(
+      '```json\n{"approved": true, "score": 9, "issues": [], "ukSpellingFixes": [], "suggestedLead": null}\n```',
+      'gemini-4-hydrogen',
+      7
+    );
+    expect(approved.status).toBe('approved');
+    expect(approved.score).toBe(9);
+
+    const lowScore = parseGeminiValidationResponse(
+      '{"approved": true, "score": 5, "issues": ["Too robotic"], "ukSpellingFixes": ["defense -> defence"], "suggestedLead": "Sharper opening."}',
+      'gemini-4-hydrogen',
+      7
+    );
+    expect(lowScore.status).toBe('rejected');
+    expect(lowScore.issues).toContain('Too robotic');
+    expect(lowScore.ukSpellingFixes).toContain('defense -> defence');
+
+    const badOutput = parseGeminiValidationResponse('not json at all', 'gemini-4-hydrogen', 7);
+    expect(badOutput.status).toBe('error');
+  });
+
+  it('renders a branded 1200x627 LinkedIn PNG card when ImageMagick is available', () => {
+    const tmpOut = path.join(os.tmpdir(), `csc-card-test-${Date.now()}.png`);
+    const result = renderLinkedinCardPng({
+      stream: 'partners',
+      eyebrow: 'Weekly Partner Radar',
+      headline: '4 Upcoming Cyber Sessions',
+      subline: 'Curated from Official CSC Partners',
+      rows: [
+        {
+          dateLabel: 'Tue 12 Jan',
+          title: 'Welcome to The Cyberfraud Centre – Our Mission for 2027',
+          meta: 'Virtual',
+        },
+        {
+          dateLabel: 'Thu 21 Jan',
+          title: 'Cyber Executive Education',
+          meta: 'Edinburgh',
+        },
+      ],
+      outputPath: tmpOut,
+    });
+    if (result) {
+      expect(fs.existsSync(result)).toBe(true);
+      expect(fs.statSync(result).size).toBeGreaterThan(10000);
+      fs.unlinkSync(result);
+    }
   });
 });
