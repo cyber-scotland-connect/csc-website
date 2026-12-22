@@ -227,8 +227,9 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
   {
     canonicalName: 'ISACA Scotland Chapter',
     aliases: ['isaca scotland', 'isaca scotland chapter'],
-    linkedinHandle: 'isaca-scotland-chapter',
-    linkedinUrl: 'https://www.linkedin.com/company/isaca-scotland-chapter/',
+    linkedinHandle: 'isaca-scotland',
+    linkedinUrl: 'https://www.linkedin.com/company/isaca-scotland/',
+    linkedinOrgId: '103166394',
   },
   {
     canonicalName: 'ISC2 Scotland Chapter',
@@ -262,8 +263,9 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
   {
     canonicalName: 'Scottish Tech Army',
     aliases: ['scottish tech army'],
-    linkedinHandle: 'scottish-tech-army',
-    linkedinUrl: 'https://www.linkedin.com/company/scottish-tech-army/',
+    linkedinHandle: 'scottish-tech-army-limited',
+    linkedinUrl: 'https://www.linkedin.com/company/scottish-tech-army-limited/',
+    linkedinOrgId: '65399975',
   },
   {
     canonicalName: 'TechVets Scotland',
@@ -311,6 +313,13 @@ export const COMMUNITY_LINKEDIN_DIRECTORY: CommunityOrgLinkedin[] = [
     linkedinHandle: 'futurescot',
     linkedinUrl: 'https://www.linkedin.com/company/futurescot/',
     linkedinOrgId: '18924110',
+  },
+  {
+    canonicalName: 'UK OSINT Community',
+    aliases: ['uk osint community', 'osint uk', 'osintuk'],
+    linkedinHandle: 'osintuk',
+    linkedinUrl: 'https://www.linkedin.com/company/osintuk/',
+    linkedinOrgId: '103795655',
   },
   {
     canonicalName: 'Datadog',
