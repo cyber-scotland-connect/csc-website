@@ -1271,6 +1271,87 @@ function formatReadableUkDate(dateStr: string): string {
   });
 }
 
+export function formatShortDigestDate(dateStr: string): string {
+  const parsed = new Date(`${dateStr}T12:00:00Z`);
+  if (isNaN(parsed.getTime())) return dateStr;
+  return parsed
+    .toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+    .replace(/,/g, '');
+}
+
+export function formatAccessLabel(accessType: string): string {
+  const trimmed = (accessType || '').trim();
+  if (!trimmed || trimmed === 'Open/Public') return '';
+  switch (trimmed) {
+    case 'Restricted/Civil Service':
+      return 'Public sector';
+    case 'Student/Academic':
+      return 'Student & academic';
+    case 'Members Only':
+      return 'Members only';
+    case 'Invite Only':
+      return 'Invite only';
+    default:
+      return trimmed;
+  }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function formatDigestEventBullet(
+  ev: RichEventRecord,
+  options: { singleOrganiser: boolean }
+): string {
+  const shortDate = formatShortDigestDate(ev.date);
+  let displayTitle = ev.title
+    .replace(/\s+[—–]\s+/g, ': ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const partnerName = (ev.partnerName || '').trim();
+  const basePartnerName = partnerName.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  const titleLower = displayTitle.toLowerCase();
+  const titleHasOrg =
+    Boolean(partnerName && titleLower.includes(partnerName.toLowerCase())) ||
+    Boolean(basePartnerName && titleLower.includes(basePartnerName.toLowerCase()));
+
+  const orgMention = partnerName ? formatLinkedinMention(partnerName) : '';
+  let orgPart = '';
+  if (!options.singleOrganiser && partnerName) {
+    if (titleHasOrg) {
+      if (orgMention.startsWith('@')) {
+        const exactPattern = new RegExp(escapeRegExp(partnerName), 'i');
+        if (exactPattern.test(displayTitle)) {
+          displayTitle = displayTitle.replace(exactPattern, orgMention);
+        }
+      }
+    } else if (orgMention) {
+      orgPart = ` · ${orgMention}`;
+    }
+  }
+
+  const rawCity = (ev.city || '').trim();
+  const displayCity = rawCity.toLowerCase() === 'virtual' ? 'Online' : rawCity;
+  const titleHasCity = displayCity
+    ? displayCity.toLowerCase() === 'online'
+      ? /\b(?:online|virtual)\b/i.test(displayTitle)
+      : new RegExp(`\\b${escapeRegExp(displayCity)}\\b`, 'i').test(displayTitle)
+    : true;
+  const cityPart = displayCity && !titleHasCity ? ` · ${displayCity}` : '';
+
+  const accessLabel = formatAccessLabel(ev.accessType);
+  const accessPart = accessLabel ? ` · ${accessLabel}` : '';
+
+  return `• ${shortDate} — ${displayTitle}${cityPart}${orgPart}${accessPart}`;
+}
+
 function collectResolvedOrgTags(names: Array<string | undefined>): ResolvedOrgTag[] {
   const seen = new Set<string>();
   const tags: ResolvedOrgTag[] = [];
@@ -1935,26 +2016,19 @@ export async function buildWeeklyDigestPost(
     Boolean(options?.enableAi)
   );
 
-  // Deduplicate repeated organiser tag when every event in the batch belongs to one org
-  const formatEventBullet = (ev: RichEventRecord) => {
-    const dateStr = formatReadableUkDate(ev.date);
-    const accessBadge = ev.accessType !== 'Open/Public' ? ` · ${ev.accessType}` : '';
-    if (singleOrganiser) {
-      return `• ${dateStr} — ${ev.title} · ${ev.city}${accessBadge}`;
-    }
-    const orgMention = formatLinkedinMention(ev.partnerName);
-    return `• ${dateStr} — ${ev.title} · ${ev.city} · ${orgMention}${accessBadge}`;
-  };
+  // Deduplicate repeated organiser/city text and keep bullets airy for mobile LinkedIn
+  const formatEventBullet = (ev: RichEventRecord) =>
+    formatDigestEventBullet(ev, { singleOrganiser: Boolean(singleOrganiser) });
 
   const sections: string[] = [];
   if (next14DaysEvents.length > 0) {
     sections.push(
-      `📅 Next 14 Days:\n${next14DaysEvents.map(formatEventBullet).join('\n')}`
+      `📅 Next 14 Days:\n\n${next14DaysEvents.map(formatEventBullet).join('\n\n')}`
     );
   }
   if (newlyTrackedFurtherOut.length > 0) {
     sections.push(
-      `🆕 Newly Listed:\n${newlyTrackedFurtherOut.map(formatEventBullet).join('\n')}`
+      `🆕 Newly Listed:\n\n${newlyTrackedFurtherOut.map(formatEventBullet).join('\n\n')}`
     );
   }
 
@@ -1994,9 +2068,9 @@ export async function buildWeeklyDigestPost(
   const fallbackClosers = [
     `Links and registration pages are in the first comment.`,
     `Direct links are in the first comment — flag anything we missed below.`,
-    `Full calendar and direct sign-up links sit in the first comment.`,
+    `Full calendar and sign-up links are in the first comment.`,
     `Sign-up links are in the first comment. Running a Scottish meetup or CFP? Drop it below.`,
-    `Registration links below in the first comment — let us know if your event should be listed.`,
+    `Registration links are in the first comment — let us know if your event should be listed.`,
   ];
 
   const digestCorpus = combinedEvents.map((e) => `${e.title} ${e.bodyText}`).join(' ');
@@ -2740,10 +2814,11 @@ async function main() {
       let cardHeadline = post.headline.replace(/^\[[^\]]+\]\s*/, '');
       let subline: string | undefined;
       let rows: CardEventRow[] = [];
+      let overflowNote: string | undefined;
 
       if (post.stream === 'csc' && linkedEvents[0]) {
         const ev = linkedEvents[0];
-        eyebrow = `CSC Meetup · ${(post.cadenceStep || 'upcoming').toUpperCase()}`;
+        eyebrow = `${ev.city || 'Community'} Meetup · ${(post.cadenceStep || 'upcoming').toUpperCase()}`;
         cardHeadline = ev.title;
         subline = `${formatReadableUkDate(ev.date)} · ${ev.time || '17:30 GMT'} · ${ev.hostVenueName || ev.city}`;
         rows = ev.speakers.slice(0, 4).map((s) => ({
@@ -2755,12 +2830,28 @@ async function main() {
         eyebrow =
           post.stream === 'partners' ? 'Weekly Partner Radar' : 'Scottish Community Radar';
         cardHeadline = `${linkedEvents.length} Upcoming Cyber Session${linkedEvents.length === 1 ? '' : 's'}`;
-        subline = `Curated from ${post.stream === 'partners' ? 'Official CSC Partners' : 'Scottish grassroots groups'}`;
-        rows = linkedEvents.slice(0, 4).map((ev) => ({
-          dateLabel: formatReadableUkDate(ev.date).replace(/,?\s*20\d{2}$/, ''),
-          title: ev.title,
-          meta: ev.city || ev.partnerName,
-        }));
+        if (post.stream === 'partners') {
+          subline = 'Curated from Official Cyber Scotland Connect Partners';
+        } else {
+          const allPublic = linkedEvents.every((ev) => !ev.accessType || ev.accessType === 'Open/Public');
+          subline = allPublic
+            ? 'Scottish cyber meetups & community sessions'
+            : 'Meetups, briefings & community sessions across Scotland';
+        }
+        const toCardRow = (ev: RichEventRecord): CardEventRow => ({
+          dateLabel: formatShortDigestDate(ev.date),
+          title: ev.title.replace(/\s+[—–]\s+/g, ': ').replace(/\s+/g, ' ').trim(),
+          meta: (ev.city || ev.partnerName || '').toLowerCase() === 'virtual'
+            ? 'Online'
+            : ev.city || ev.partnerName,
+        });
+        if (linkedEvents.length <= 5) {
+          rows = linkedEvents.map(toCardRow);
+        } else {
+          rows = linkedEvents.slice(0, 4).map(toCardRow);
+          const remaining = linkedEvents.length - 4;
+          overflowNote = `+${remaining} more session${remaining === 1 ? '' : 's'} — full list in post & first comment`;
+        }
       } else {
         const pillar = post.evergreenPillar || 'catalogue';
         eyebrow = `Platform Spotlight · ${pillar.toUpperCase()}`;
@@ -2784,7 +2875,7 @@ async function main() {
           discord: {
             subline: 'Peer-to-peer chat and dual automated event channels',
             rows: [
-              { dateLabel: 'CSC Channel', title: 'Official Edinburgh, Glasgow & Dundee meetup updates', meta: 'Zero spam' },
+              { dateLabel: 'Official Feed', title: 'Official Edinburgh, Glasgow & Dundee meetup updates', meta: 'Zero spam' },
               { dateLabel: 'Scotland Feed', title: 'Curated alerts for partner & community gatherings', meta: 'Live feed' },
               { dateLabel: 'Community', title: 'Practitioners, students & career switchers welcome', meta: 'Free forever' },
             ],
@@ -2824,6 +2915,7 @@ async function main() {
         headline: cardHeadline,
         subline,
         rows,
+        overflowNote,
         outputPath: cardPath,
       });
       if (rendered) {

@@ -29,6 +29,9 @@ import {
   buildWeeklyDigestPost,
   buildEvergreenOrgPost,
   selectWeeklyDigestEvents,
+  formatShortDigestDate,
+  formatAccessLabel,
+  formatDigestEventBullet,
   normalizeUkEnglish,
   parseGeminiValidationResponse,
 } from '../scripts/promote-linkedin';
@@ -557,6 +560,170 @@ describe('LinkedIn Event Promotion & Anti-Slop Engine', () => {
       expect(fs.existsSync(result)).toBe(true);
       expect(fs.statSync(result).size).toBeGreaterThan(10000);
       fs.unlinkSync(result);
+    }
+  });
+
+  it('deduplicates weekly digest bullets, formats short dates, and maps access labels cleanly', async () => {
+    expect(formatShortDigestDate('2027-01-04')).toBe('Mon 4 Jan');
+    expect(formatAccessLabel('Open/Public')).toBe('');
+    expect(formatAccessLabel('Restricted/Civil Service')).toBe('Public sector');
+    expect(formatAccessLabel('Student/Academic')).toBe('Student & academic');
+
+    const baseEvent = {
+      slug: 'test',
+      filePath: 'test.md',
+      title: '',
+      date: '2027-01-04',
+      location: 'Edinburgh',
+      city: 'Edinburgh',
+      isPartnerEvent: false,
+      partnerName: '',
+      organizerType: 'community',
+      accessType: 'Open/Public',
+      speakers: [],
+      agenda: [],
+      sponsorNames: [],
+      bodyText: '',
+    };
+
+    // 1. DEF CON Edinburgh (DC44131) — no duplicate Edinburgh or org suffix
+    const defconBullet = formatDigestEventBullet(
+      {
+        ...baseEvent,
+        title: 'DEF CON Edinburgh · DC44131 — January Meetup',
+        city: 'Edinburgh',
+        partnerName: 'DEF CON Edinburgh · DC44131',
+      },
+      { singleOrganiser: false }
+    );
+    expect(defconBullet).toBe('• Mon 4 Jan — @DEF CON Edinburgh (DC44131): January Meetup');
+
+    // 2. Scottish Microsoft Security Community — inline @mention, Virtual -> Online, no duplicate org
+    const msBullet = formatDigestEventBullet(
+      {
+        ...baseEvent,
+        date: '2027-01-19',
+        title: 'Scottish Microsoft Security Community — Inaugural Online Meetup',
+        city: 'Virtual',
+        partnerName: 'Scottish Microsoft Security Community',
+      },
+      { singleOrganiser: false }
+    );
+    expect(msBullet).toContain('@Scottish Microsoft Security Community');
+    expect(msBullet.match(/Scottish Microsoft Security Community/g)?.length).toBe(1);
+    expect(msBullet).not.toContain('Virtual');
+    expect(msBullet).toContain('Online');
+
+    // 3. Hack Thursday Glasgow — inline @Hack Thursday, no trailing Glasgow or @Hack Thursday
+    const hackThuBullet = formatDigestEventBullet(
+      {
+        ...baseEvent,
+        date: '2027-01-21',
+        title: 'Hack Thursday Glasgow: January Gathering',
+        city: 'Glasgow',
+        partnerName: 'Hack Thursday',
+      },
+      { singleOrganiser: false }
+    );
+    expect(hackThuBullet).toBe('• Thu 21 Jan — @Hack Thursday Glasgow: January Gathering');
+
+    // 4. Restricted/Civil Service -> Public sector
+    const holyroodBullet = formatDigestEventBullet(
+      {
+        ...baseEvent,
+        date: '2027-01-26',
+        title: 'Public Sector Cyber Security Scotland 2027',
+        city: 'Edinburgh',
+        partnerName: 'Holyrood Connect',
+        accessType: 'Restricted/Civil Service',
+      },
+      { singleOrganiser: false }
+    );
+    expect(holyroodBullet).toBe(
+      '• Tue 26 Jan — Public Sector Cyber Security Scotland 2027 · Edinburgh · @Holyrood Connect · Public sector'
+    );
+
+    // 5. Digest post has blank lines between bullets and passes all validators
+    const digest = await buildWeeklyDigestPost(
+      'community',
+      [
+        {
+          ...baseEvent,
+          slug: '2027-01-04-defcon',
+          date: '2027-01-04',
+          title: 'DEF CON Edinburgh · DC44131 — January Meetup',
+          city: 'Edinburgh',
+          partnerName: 'DEF CON Edinburgh · DC44131',
+        },
+        {
+          ...baseEvent,
+          slug: '2027-01-21-hack-thu',
+          date: '2027-01-21',
+          title: 'Hack Thursday Glasgow: January Gathering',
+          city: 'Glasgow',
+          partnerName: 'Hack Thursday',
+        },
+        {
+          ...baseEvent,
+          slug: '2027-01-26-holyrood',
+          date: '2027-01-26',
+          title: 'Public Sector Cyber Security Scotland 2027',
+          city: 'Edinburgh',
+          partnerName: 'Holyrood Connect',
+          accessType: 'Restricted/Civil Service',
+        },
+      ],
+      { referenceDate: '2026-12-24', enableAi: false }
+    );
+    expect(digest.postBody).toContain('🆕 Newly Listed:\n\n• ');
+    expect(digest.postBody).toContain('Public sector');
+    expect(digest.postBody).not.toContain('Restricted/Civil Service');
+    expect(digest.antiSlopValidation.passed).toBe(true);
+    expect(digest.factualIntegrity.passed).toBe(true);
+    expect(digest.antiBanCompliance.passed).toBe(true);
+    expect(digest.littleTextValidation.passed).toBe(true);
+    expect(digest.publishReady).toBe(true);
+  });
+
+  it('renders 5-row and overflow (4 rows + overflowNote) LinkedIn PNG cards cleanly', () => {
+    const tmpFive = path.join(os.tmpdir(), `csc-card-5row-${Date.now()}.png`);
+    const tmpOverflow = path.join(os.tmpdir(), `csc-card-overflow-${Date.now()}.png`);
+
+    const fiveRows = [
+      { dateLabel: 'Mon 4 Jan', title: 'DEF CON Edinburgh (DC44131): January Meetup', meta: 'Edinburgh' },
+      { dateLabel: 'Tue 19 Jan', title: 'Scottish Microsoft Security Community: Inaugural Online Meetup', meta: 'Online' },
+      { dateLabel: 'Thu 21 Jan', title: 'Hack Thursday Glasgow: January Gathering', meta: 'Glasgow' },
+      { dateLabel: 'Tue 26 Jan', title: 'Public Sector Cyber Security Scotland 2027', meta: 'Edinburgh' },
+      { dateLabel: 'Wed 27 Jan', title: 'Public Sector Cyber Security West 2027', meta: 'Glasgow' },
+    ];
+
+    const resFive = renderLinkedinCardPng({
+      stream: 'community',
+      eyebrow: 'Scottish Community Radar',
+      headline: '5 Upcoming Cyber Sessions',
+      subline: 'Meetups, briefings & community sessions across Scotland',
+      rows: fiveRows,
+      outputPath: tmpFive,
+    });
+    const resOverflow = renderLinkedinCardPng({
+      stream: 'community',
+      eyebrow: 'Scottish Community Radar',
+      headline: '6 Upcoming Cyber Sessions',
+      subline: 'Meetups, briefings & community sessions across Scotland',
+      rows: fiveRows.slice(0, 4),
+      overflowNote: '+2 more sessions — full list in post & first comment',
+      outputPath: tmpOverflow,
+    });
+
+    if (resFive) {
+      expect(fs.existsSync(resFive)).toBe(true);
+      expect(fs.statSync(resFive).size).toBeGreaterThan(10000);
+      fs.unlinkSync(resFive);
+    }
+    if (resOverflow) {
+      expect(fs.existsSync(resOverflow)).toBe(true);
+      expect(fs.statSync(resOverflow).size).toBeGreaterThan(10000);
+      fs.unlinkSync(resOverflow);
     }
   });
 });

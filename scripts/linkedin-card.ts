@@ -25,6 +25,7 @@ export interface LinkedinCardInput {
   headline: string;
   subline?: string;
   rows: CardEventRow[];
+  overflowNote?: string;
   footerRight?: string;
   outputPath: string;
 }
@@ -94,7 +95,10 @@ function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
 function truncate(text: string, maxChars: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (clean.length <= maxChars) return clean;
-  return `${clean.slice(0, maxChars - 1).trim()}…`;
+  const slice = clean.slice(0, Math.max(1, maxChars - 1));
+  const lastSpace = slice.lastIndexOf(' ');
+  const clipped = lastSpace > Math.floor(maxChars * 0.45) ? slice.slice(0, lastSpace) : slice;
+  return `${clipped.replace(/[\s—–:,·-]+$/, '').trim()}…`;
 }
 
 function findMagickBinary(): string | null {
@@ -245,15 +249,29 @@ export function renderLinkedinCardPng(input: LinkedinCardInput): string | null {
     rowsStartY = afterHeadlineY + 20 + subLines.length * 30;
   }
 
-  // Up to 4 structured event/talk rows
-  const maxRows = Math.min(input.rows.length, 4);
-  if (maxRows > 0) {
-    const rowGap = 52;
-    const clampedStartY = Math.min(Math.max(rowsStartY, 316), 540 - maxRows * rowGap);
-    for (let i = 0; i < maxRows; i++) {
+  // Up to 5 structured event/talk rows (or 4 rows + 1 overflow note row)
+  const hasOverflow = Boolean(input.overflowNote && input.overflowNote.trim());
+  const maxEventRows = hasOverflow ? Math.min(input.rows.length, 4) : Math.min(input.rows.length, 5);
+  const totalSlots = maxEventRows + (hasOverflow ? 1 : 0);
+  if (totalSlots > 0) {
+    const compact = totalSlots >= 5;
+    const rowGap = compact ? 44 : 52;
+    const rowHeight = compact ? 36 : 42;
+    const textOffsetY = compact ? 24 : 27;
+    const dotOffsetY = compact ? 18 : 21;
+    const dateFontSize = compact ? '16' : '17';
+    const titleFontSize = compact ? '16' : '18';
+    const metaFontSize = compact ? '15' : '16';
+    const titleMaxChars = compact ? 50 : 54;
+    const clampedStartY = Math.min(
+      Math.max(rowsStartY, compact ? 310 : 316),
+      542 - totalSlots * rowGap
+    );
+
+    for (let i = 0; i < maxEventRows; i++) {
       const row = input.rows[i];
       const yTop = clampedStartY + i * rowGap;
-      const yBot = yTop + 42;
+      const yBot = yTop + rowHeight;
       args.push(
         '-fill',
         'rgba(42,41,72,0.92)',
@@ -269,31 +287,55 @@ export function renderLinkedinCardPng(input: LinkedinCardInput): string | null {
         '-fill',
         i % 2 === 0 ? accent.primary : accent.secondary,
         '-draw',
-        `circle 86,${yTop + 21} 91,${yTop + 21}`,
+        `circle 86,${yTop + dotOffsetY} 91,${yTop + dotOffsetY}`,
         // Date/label column
         '-fill',
         '#a8d8f5',
         '-pointsize',
-        '17',
+        dateFontSize,
         '-annotate',
-        `+104+${yTop + 27}`,
+        `+104+${yTop + textOffsetY}`,
         truncate(row.dateLabel, 18),
         // Title column
         '-fill',
         '#ffffff',
         '-pointsize',
-        '18',
+        titleFontSize,
         '-annotate',
-        `+284+${yTop + 27}`,
-        truncate(row.title, 62),
+        `+284+${yTop + textOffsetY}`,
+        truncate(row.title, titleMaxChars),
         // Meta column (right-ish)
         '-fill',
         '#bdaccf',
         '-pointsize',
-        '16',
+        metaFontSize,
         '-annotate',
-        `+930+${yTop + 27}`,
+        `+930+${yTop + textOffsetY}`,
         truncate(row.meta, 20)
+      );
+    }
+
+    if (hasOverflow) {
+      const yTop = clampedStartY + maxEventRows * rowGap;
+      const yBot = yTop + rowHeight;
+      args.push(
+        '-fill',
+        'rgba(42,41,72,0.52)',
+        '-stroke',
+        '#3e3c66',
+        '-strokewidth',
+        '1',
+        '-draw',
+        `roundrectangle 64,${yTop} 1136,${yBot} 8,8`,
+        '-stroke',
+        'none',
+        '-fill',
+        accent.primary,
+        '-pointsize',
+        metaFontSize,
+        '-annotate',
+        `+104+${yTop + textOffsetY}`,
+        truncate(input.overflowNote!.trim(), 78)
       );
     }
   }
