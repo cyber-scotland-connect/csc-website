@@ -62,5 +62,20 @@
     ],
     "postedAt": "2026-12-22T21:55:58.727Z",
     "contentSha256": "c7166643cf52ab7c380b99ca18014fe5bdd683b2ba5aa83076d2d214df935902"
+  },
+  {
+    "key": "digest:community:2026-12-24",
+    "stream": "community",
+    "mode": "live",
+    "eventSlugs": [
+      "2027-01-04-def-con-edinburgh-dc44131-january-meetup",
+      "2027-01-19-scottish-microsoft-security-community",
+      "2027-01-21-hack-thursday",
+      "2027-01-26-holyrood-public-sector-cyber-security",
+      "2027-01-27-holyrood-public-sector-cyber-security-west",
+      "2027-02-01-def-con-edinburgh-dc44131-february-meetup"
+    ],
+    "postedAt": "2026-12-24T14:01:46.992Z",
+    "contentSha256": "8a6b2e3b12e0c72578d3fc80078d41fec09bd06cc63f0057b5f78daab1481b8e"
   }
 ]

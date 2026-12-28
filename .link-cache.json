@@ -1,163 +1,163 @@
 {
   "https://www.samh.org.uk": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:55.296Z"
+    "lastChecked": "2026-12-04T13:36:54.572Z"
   },
   "https://breathingspace.scot/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:55.538Z"
+    "lastChecked": "2026-12-04T13:36:54.871Z"
   },
   "https://ednightline.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:56.689Z"
+    "lastChecked": "2026-12-04T13:36:56.150Z"
   },
   "https://discord.gg/9SKzqdZNvS": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:57.119Z"
+    "lastChecked": "2026-12-04T13:36:56.731Z"
   },
   "https://www.cyberscotland.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:57.271Z"
+    "lastChecked": "2026-12-04T13:36:56.920Z"
   },
   "https://portswigger.net/web-security": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:57.432Z"
+    "lastChecked": "2026-12-04T13:36:57.064Z"
   },
   "https://scorecard.dev/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:57.780Z"
+    "lastChecked": "2026-12-04T13:36:57.349Z"
   },
   "https://www.sans.org/posters/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:58.430Z"
+    "lastChecked": "2026-12-04T13:36:58.031Z"
   },
   "https://www.opencti.io/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:58.742Z"
+    "lastChecked": "2026-12-04T13:36:58.355Z"
   },
   "https://github.com/SigmaHQ/sigma": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:59.232Z"
+    "lastChecked": "2026-12-04T13:36:59.101Z"
   },
   "https://www.ukcybersecuritycouncil.org.uk/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:59.566Z"
+    "lastChecked": "2026-12-04T13:36:59.346Z"
   },
   "https://overthewire.org/wargames/bandit/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:59.784Z"
+    "lastChecked": "2026-12-04T13:36:59.546Z"
   },
   "https://cryptopals.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:08:59.900Z"
+    "lastChecked": "2026-12-04T13:36:59.689Z"
   },
   "https://owasp.org/www-project-web-security-testing-guide/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:00.389Z"
+    "lastChecked": "2026-12-04T13:37:00.249Z"
   },
   "https://github.com/sbilly/awesome-security": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:00.860Z"
+    "lastChecked": "2026-12-04T13:37:00.748Z"
   },
   "https://cyberfraudcentre.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:01.367Z"
+    "lastChecked": "2026-12-04T13:37:01.273Z"
   },
   "https://cloudsecurityalliance.org/research/cloud-controls-matrix/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:02.016Z"
+    "lastChecked": "2026-12-04T13:37:02.017Z"
   },
   "https://wiki.wireshark.org/SampleCaptures": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:04.632Z"
+    "lastChecked": "2026-12-04T13:37:05.340Z"
   },
   "https://github.com/meirwah/awesome-incident-response": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:05.093Z"
+    "lastChecked": "2026-12-04T13:37:05.844Z"
   },
   "https://attack.mitre.org/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:05.257Z"
+    "lastChecked": "2026-12-04T13:37:06.010Z"
   },
   "https://docs.velociraptor.app/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:05.463Z"
+    "lastChecked": "2026-12-04T13:37:06.228Z"
   },
   "https://dependencytrack.org/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:05.667Z"
+    "lastChecked": "2026-12-04T13:37:06.482Z"
   },
   "https://www.scotlandis.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:08.592Z"
+    "lastChecked": "2026-12-04T13:37:09.503Z"
   },
   "https://github.com/swisskyrepo/PayloadsAllTheThings": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:09.008Z"
+    "lastChecked": "2026-12-04T13:37:10.023Z"
   },
   "https://book.hacktricks.xyz/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:09.204Z"
+    "lastChecked": "2026-12-04T13:37:10.521Z"
   },
   "https://owasp.org/www-project-top-ten/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:09.521Z"
+    "lastChecked": "2026-12-04T13:37:10.831Z"
   },
   "https://kubernetes.io/docs/concepts/security/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:09.807Z"
+    "lastChecked": "2026-12-04T13:37:11.080Z"
   },
   "https://cyberdefensematrix.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:10.015Z"
+    "lastChecked": "2026-12-04T13:37:11.345Z"
   },
   "https://gchq.github.io/CyberChef/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:10.182Z"
+    "lastChecked": "2026-12-04T13:37:11.434Z"
   },
   "https://slsa.dev/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:10.511Z"
+    "lastChecked": "2026-12-04T13:37:11.583Z"
   },
   "https://picoctf.org/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:10.611Z"
+    "lastChecked": "2026-12-04T13:37:11.690Z"
   },
   "https://ericzimmerman.github.io/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:10.790Z"
+    "lastChecked": "2026-12-04T13:37:11.786Z"
   },
   "https://d3fend.mitre.org/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:11.078Z"
+    "lastChecked": "2026-12-04T13:37:11.973Z"
   },
   "https://gtfobins.github.io/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:11.359Z"
+    "lastChecked": "2026-12-04T13:37:12.357Z"
   },
   "https://thedfirreport.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:11.463Z"
+    "lastChecked": "2026-12-04T13:37:12.503Z"
   },
   "https://www.gov.scot/policies/cyber-resilience/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:11.627Z"
+    "lastChecked": "2026-12-04T13:37:12.713Z"
   },
   "https://detectionengineering.net/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:11.895Z"
+    "lastChecked": "2026-12-04T13:37:13.107Z"
   },
   "https://atomicredteam.io/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:12.988Z"
+    "lastChecked": "2026-12-04T13:37:13.540Z"
   },
   "https://www.ncsc.gov.uk/section/keep-up-to-date/reports-advisories": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:13.112Z"
+    "lastChecked": "2026-12-04T13:37:13.649Z"
   },
   "https://www.cisecurity.org/cis-benchmarks": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:13.254Z"
+    "lastChecked": "2026-12-04T13:37:13.806Z"
   },
   "https://www.napier.ac.uk/": {
     "status": 200,
@@ -169,7 +169,7 @@
   },
   "https://www.scottishtecharmy.org/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:13.739Z"
+    "lastChecked": "2026-12-04T13:37:14.187Z"
   },
   "https://www.cyera.com/": {
     "status": 200,
@@ -177,15 +177,15 @@
   },
   "https://www.osint.uk/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:14.403Z"
+    "lastChecked": "2026-12-04T13:37:14.936Z"
   },
   "https://twitter.com/turingtesters2": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:16.153Z"
+    "lastChecked": "2026-12-04T13:37:16.753Z"
   },
   "https://www.scotwomenintech.com/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:16.279Z"
+    "lastChecked": "2026-12-04T13:37:16.845Z"
   },
   "https://www.adarma.com/": {
     "status": 200,
@@ -193,7 +193,7 @@
   },
   "https://enusec.org": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:16.475Z"
+    "lastChecked": "2026-12-04T13:37:17.008Z"
   },
   "https://www.abertay.ac.uk/business/cyberquarter/": {
     "status": 200,
@@ -204,8 +204,8 @@
     "lastChecked": "2026-09-07T08:24:33.556Z"
   },
   "https://www.linkedin.com/groups/7452327": {
-    "status": 403,
-    "lastChecked": "2026-10-31T11:09:17.697Z"
+    "status": 200,
+    "lastChecked": "2026-12-04T13:37:19.348Z"
   },
   "https://thedatalab.com/": {
     "status": 200,
@@ -225,7 +225,7 @@
   },
   "https://twitter.com/WiCS_Scot": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:19.330Z"
+    "lastChecked": "2026-12-04T13:37:21.044Z"
   },
   "https://www.harveynash.com/": {
     "status": 200,
@@ -249,39 +249,39 @@
   },
   "https://www.techvets.co/": {
     "status": 403,
-    "lastChecked": "2026-10-31T11:09:18.917Z"
+    "lastChecked": "2026-12-04T13:37:20.660Z"
   },
   "https://sigint.mx/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:13.630Z"
+    "lastChecked": "2026-12-04T13:37:14.077Z"
   },
   "https://www.meetup.com/glasgow-computer-security-meetup-group/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:14.276Z"
+    "lastChecked": "2026-12-04T13:37:14.810Z"
   },
   "https://www.strath.ac.uk/science/computerinformationsciences/strathcyber/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:14.553Z"
+    "lastChecked": "2026-12-04T13:37:15.076Z"
   },
   "https://www.gcustudents.co.uk/groups/ethical-hacking-society": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:15.640Z"
+    "lastChecked": "2026-12-04T13:37:16.240Z"
   },
   "https://www.yourunion.net/activities/societies/explore/stacs/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:16.674Z"
+    "lastChecked": "2026-12-04T13:37:17.194Z"
   },
   "https://engage.isaca.org/scottishchapter/home": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:17.481Z"
+    "lastChecked": "2026-12-04T13:37:18.761Z"
   },
   "https://owasp.org/www-chapter-scotland/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:17.989Z"
+    "lastChecked": "2026-12-04T13:37:19.712Z"
   },
   "https://hacksoc.co.uk": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:18.131Z"
+    "lastChecked": "2026-12-04T13:37:19.846Z"
   },
   "http://discord.hacksoc.co.uk": {
     "status": 200,
@@ -289,26 +289,34 @@
   },
   "https://hackthurs.day/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:18.466Z"
+    "lastChecked": "2026-12-04T13:37:20.373Z"
   },
   "https://www.glasgowunisrc.org/organisation/15324/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:18.766Z"
+    "lastChecked": "2026-12-04T13:37:20.556Z"
   },
   "https://dc44141.github.io/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:13.468Z"
+    "lastChecked": "2026-12-04T13:37:13.983Z"
   },
   "https://infosec.exchange/@DC44131": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:16.815Z"
+    "lastChecked": "2026-12-04T13:37:17.318Z"
   },
   "https://discord.gg/DVDweSDAmt": {
     "status": 200,
-    "lastChecked": "2026-11-02T09:31:16.599Z"
+    "lastChecked": "2026-12-04T13:37:20.236Z"
   },
   "https://www.linkedin.com/company/dc441382/": {
     "status": 200,
-    "lastChecked": "2026-10-31T11:09:15.198Z"
+    "lastChecked": "2026-12-04T13:37:15.632Z"
+  },
+  "https://discord.gg/MZWqEzsFWd": {
+    "status": 200,
+    "lastChecked": "2026-12-04T13:37:18.137Z"
+  },
+  "https://www.eventbrite.co.uk/o/121655449467": {
+    "status": 200,
+    "lastChecked": "2026-12-04T13:37:21.181Z"
   }
 }

@@ -56,12 +56,47 @@ cd "$REPO_DIR"
 BRANCH="auto/events-$(date '+%Y-%m-%d')"
 echo "Preparing branch: $BRANCH" >> "$LOG_FILE"
 
-# Always ensure main is up to date and clean before branch checkout
-git checkout main >> "$LOG_FILE" 2>&1
-git pull --ff-only origin main >> "$LOG_FILE" 2>&1 || true
+ORIG_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'main')"
+cleanup_branch() {
+  local current
+  current="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+  if [ -n "$ORIG_BRANCH" ] && [ "$ORIG_BRANCH" != "HEAD" ] && [ "$current" != "$ORIG_BRANCH" ]; then
+    git checkout "$ORIG_BRANCH" >> "$LOG_FILE" 2>&1 || true
+  fi
+}
+trap cleanup_branch EXIT
 
-# Switch to target branch before running discovery so new files land cleanly
-git checkout -B "$BRANCH" >> "$LOG_FILE" 2>&1
+# Abort cleanly if pre-existing uncommitted changes exist under src/content/events/
+if [ -n "$(git status --porcelain src/content/events/ 2>/dev/null || true)" ]; then
+  echo "⚠️ Skipping run: pre-existing uncommitted changes found in src/content/events/." >> "$LOG_FILE"
+  "$OSASCRIPT_BIN" -e "display notification \"Skipped event discovery: uncommitted changes exist in src/content/events/.\" with title \"CSC Event Discovery\" sound name \"Basso\"" 2>/dev/null || true
+  exit 0
+fi
+
+# Fetch origin/main explicitly; never branch off stale local state
+if ! git fetch origin main >> "$LOG_FILE" 2>&1; then
+  echo "Failed to fetch origin/main; aborting discovery run." >> "$LOG_FILE"
+  "$OSASCRIPT_BIN" -e "display notification \"Event discovery failed: could not fetch origin/main.\" with title \"CSC Event Discovery\" sound name \"Basso\"" 2>/dev/null || true
+  exit 1
+fi
+
+# Best-effort fast-forward local main only when safe (never disturb unpushed commits)
+if git merge-base --is-ancestor main origin/main 2>/dev/null; then
+  if [ "$ORIG_BRANCH" = "main" ]; then
+    if [ -z "$(git status --porcelain 2>/dev/null || true)" ]; then
+      git merge --ff-only origin/main >> "$LOG_FILE" 2>&1 || true
+    else
+      echo "Local main is behind origin/main but working tree is dirty; skipping local main ff-merge." >> "$LOG_FILE"
+    fi
+  else
+    git fetch origin main:main >> "$LOG_FILE" 2>&1 || true
+  fi
+else
+  echo "Local main has unpushed commits relative to origin/main; skipping local main update." >> "$LOG_FILE"
+fi
+
+# Branch directly from origin/main so automated PRs never carry unpushed local commits
+git checkout -B "$BRANCH" origin/main >> "$LOG_FILE" 2>&1
 
 # 1. Deterministic + Local Ollama AI/NLP Feed & Seed Discovery
 echo "Executing deterministic + Local AI/NLP feed discovery..." >> "$LOG_FILE"
@@ -119,11 +154,9 @@ $NEW_FILES
   fi
 else
   echo "No new events discovered from feeds." >> "$LOG_FILE"
-  git checkout main >> "$LOG_FILE" 2>&1
+  git checkout "$ORIG_BRANCH" >> "$LOG_FILE" 2>&1
   git branch -D "$BRANCH" >> "$LOG_FILE" 2>&1 || true
 fi
-
-git checkout main >> "$LOG_FILE" 2>&1
 
 echo "----------------------------------------" >> "$LOG_FILE"
 echo "Run finished: $(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
