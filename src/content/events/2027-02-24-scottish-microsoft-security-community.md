@@ -1,6 +1,7 @@
 ---
-title: 'Scottish Microsoft Security Community'
+title: 'Scottish Microsoft Security Community — February Online Meetup'
 date: 2027-02-24
+time: '19:00 – 20:30 GMT'
 location: 'Online (Luma)'
 city: 'Virtual'
 isPartnerEvent: false
@@ -16,6 +17,6 @@ speakers: []
 agenda: []
 ---
 
-This online event focuses on Microsoft security updates and best practices. It is hosted on the Luma platform and provides access to information for Microsoft security professionals in Scotland.
+Monthly online session of the **Scottish Microsoft Security Community**, bringing together practitioners and defenders across Scotland for technical talks, live demos, and discussion on Microsoft security.
 
 [SOURCE: https://luma.com/gps249vr]
