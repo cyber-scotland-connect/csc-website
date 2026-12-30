@@ -77,5 +77,16 @@
     ],
     "postedAt": "2026-12-24T14:01:46.992Z",
     "contentSha256": "8a6b2e3b12e0c72578d3fc80078d41fec09bd06cc63f0057b5f78daab1481b8e"
+  },
+  {
+    "key": "digest:partners:2026-12-29",
+    "stream": "partners",
+    "mode": "live",
+    "eventSlugs": [
+      "2027-01-12-cyberfraud-centre-mission-2027",
+      "2027-02-26-securi-tay-2027"
+    ],
+    "postedAt": "2026-12-29T14:01:49.204Z",
+    "contentSha256": "edb18fd7601c5c302b4d9dd583864f00f59ebeff77f541f2b3e69be3bed81348"
   }
 ]
