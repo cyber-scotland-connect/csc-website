@@ -179,7 +179,7 @@ function generateStyledQR(url, outPath, outerBgHex, borderHex, moduleHex, ringHe
 }
 
 function run(argv) {
-  const outDir = argv[0] || '/Users/harrymclaren/Projects/csc-website/dist/slides';
+  const outDir = argv[0] || '/Users/harrymclaren/Projects/CyberScotlandConnect/dist/slides';
   const fm = $.NSFileManager.defaultManager;
   fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(outDir, true, $(), null);
 

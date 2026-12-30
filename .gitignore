@@ -75,3 +75,7 @@ temp/
 # Staging Data & Private Form Responses (Google Drive CSVs/JSON)
 src/data/
 
+
+# Paired Drive/Obsidian mounts
+_drive
+_obsidian

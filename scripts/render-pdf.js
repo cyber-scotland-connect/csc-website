@@ -2,8 +2,8 @@ ObjC.import('PDFKit');
 ObjC.import('Cocoa');
 
 function run(argv) {
-  var pdfPath = argv[0] || '/Users/harrymclaren/Projects/csc-website/dist/slides/2026-11-26-edinburgh-codebase.pdf';
-  var outDir = argv[1] || '/Users/harrymclaren/Projects/csc-website/dist/slides/rendered';
+  var pdfPath = argv[0] || '/Users/harrymclaren/Projects/CyberScotlandConnect/dist/slides/2026-11-26-edinburgh-codebase.pdf';
+  var outDir = argv[1] || '/Users/harrymclaren/Projects/CyberScotlandConnect/dist/slides/rendered';
 
   var fm = $.NSFileManager.defaultManager;
   fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(outDir, true, $(), null);

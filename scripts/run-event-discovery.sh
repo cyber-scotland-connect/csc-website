@@ -18,7 +18,7 @@ if [ -f "$HOME/.zshrc" ]; then
   source "$HOME/.zshrc" 2>/dev/null || true
 fi
 
-REPO_DIR="/Users/harrymclaren/Projects/csc-website"
+REPO_DIR="/Users/harrymclaren/Projects/CyberScotlandConnect"
 LOG_DIR="$REPO_DIR/logs"
 LOG_FILE="$LOG_DIR/event-discovery.log"
 BUN_BIN="$HOME/Projects/LifeOS/local-bun/bin/bun"

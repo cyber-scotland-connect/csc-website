@@ -21,7 +21,7 @@ if [ -f "$HOME/.zshrc" ]; then
   source "$HOME/.zshrc" 2>/dev/null || true
 fi
 
-REPO_DIR="/Users/harrymclaren/Projects/csc-website"
+REPO_DIR="/Users/harrymclaren/Projects/CyberScotlandConnect"
 LOG_DIR="$REPO_DIR/logs"
 DRAFT_DIR="$LOG_DIR/linkedin-drafts"
 CARDS_DIR="$LOG_DIR/linkedin-cards"
